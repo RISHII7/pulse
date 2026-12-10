@@ -87,3 +87,14 @@ func recovered(log *slog.Logger) connect.HandlerOption {
 		return internal()
 	})
 }
+
+// deadline gives a call at most d. A caller with less time left keeps its own deadline.
+func deadline(d time.Duration) connect.UnaryInterceptorFunc {
+	return func(next connect.UnaryFunc) connect.UnaryFunc {
+		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+			ctx, cancel := context.WithTimeout(ctx, d)
+			defer cancel()
+			return next(ctx, req)
+		}
+	}
+}
