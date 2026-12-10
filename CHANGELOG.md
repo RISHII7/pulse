@@ -153,4 +153,53 @@ Work in progress on the shared base every Pulse service is built on. It reaches
   a database the Postgres test skips, so `make test` passes without Docker.
   ([`7087349`](https://github.com/RISHII7/pulse/commit/7087349))
 
+##### Services That Talk (`feature/services-that-talk`)
+
+Services that call each other through checked contracts, with one public gateway
+in front of them. It is built from sub-features, each recorded below with its own
+pull requests.
+
+###### Protobuf contract: [#9](https://github.com/RISHII7/pulse/pull/9) (`feature/protobuf-contract`)
+
+The contract every service call is written against. Services describe what they
+offer in protobuf files, buf checks them, and Go code for both sides is
+generated from the same file.
+
+**Schema: [#7](https://github.com/RISHII7/pulse/pull/7) (`feature/protobuf-contract-schema`)**
+
+- **buf configuration** (`buf.yaml`, version 2): one module rooted at `proto/`,
+  lint with the `STANDARD` rules (versioned package, one request and one
+  response message per call, naming conventions) and breaking-change detection
+  in the `FILE` category.
+  ([`11e3400`](https://github.com/RISHII7/pulse/commit/11e3400))
+- **`OrganizationService`** in `proto/pulse/identity/v1/organizations.proto`
+  with `CreateOrganization` and `GetOrganization`. An `Organization` has an
+  `id`, a `name`, a `slug` and a `created_at` timestamp. Every call has its own
+  request and response message, so a response can grow new fields without
+  breaking callers. Validation rules are left to the handler. `buf lint` reports
+  no findings.
+  ([`974e201`](https://github.com/RISHII7/pulse/commit/974e201))
+
+**Code generation: [#8](https://github.com/RISHII7/pulse/pull/8) (`feature/protobuf-contract-codegen`)**
+
+- **`buf.gen.yaml`**: generates Go types with `protoc-gen-go` and the ConnectRPC
+  client and handler with `protoc-gen-connect-go`, into `gen/`. Managed mode
+  sets the Go package prefix to `github.com/RISHII7/pulse/gen`, so the contracts
+  carry no Go options. The `simple` option gives handlers the plain signature
+  `func(ctx, *Req) (*Res, error)`. `clean: true` keeps `gen/` exactly equal to
+  what the contracts produce.
+  ([`9420ebd`](https://github.com/RISHII7/pulse/commit/9420ebd))
+- **Generated code** for `OrganizationService`: the message types
+  (`organizations.pb.go`) and `OrganizationServiceClient`,
+  `OrganizationServiceHandler` and `UnimplementedOrganizationServiceHandler`
+  (`identityv1connect/organizations.connect.go`).
+  ([`bfaad79`](https://github.com/RISHII7/pulse/commit/bfaad79))
+- **Dependencies**: `connectrpc.com/connect` v1.21.1 and
+  `google.golang.org/protobuf` v1.36.12 in `go.mod`, with their checksums, and
+  `github.com/google/go-cmp` v0.7.0 in `go.sum`.
+  ([`bfaad79`](https://github.com/RISHII7/pulse/commit/bfaad79))
+- **`make proto`**: runs `buf lint`, then `buf generate`. Verified that running
+  it leaves the working tree unchanged, so the checked-in code is reproducible.
+  ([`e074d34`](https://github.com/RISHII7/pulse/commit/e074d34))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
