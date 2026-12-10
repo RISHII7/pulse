@@ -138,4 +138,19 @@ Work in progress on the shared base every Pulse service is built on. It reaches
   live in `api/`.
   ([`ee5ad01`](https://github.com/RISHII7/pulse/commit/ee5ad01))
 
+##### Tests, and commit: [#6](https://github.com/RISHII7/pulse/pull/6) (`feature/developer-workflow`)
+
+- **`make up` and `make down`**: `up` runs `docker compose up -d --wait` and
+  returns when Postgres is healthy. `down` runs `docker compose down -v`, which
+  also wipes the local data, so the next `up` starts from an empty database.
+  ([`5c300d6`](https://github.com/RISHII7/pulse/commit/5c300d6))
+- **`make run-<service>`**: one pattern rule that builds `./cmd/<service>` into
+  `bin/<service>` and starts it. `make run-identity` works now, and future
+  services need no Makefile change.
+  ([`cf450b4`](https://github.com/RISHII7/pulse/commit/cf450b4))
+- **`make test` and `make test-race`**: `go test ./...`, and the same with the
+  race detector, which is the one to run before opening a pull request. Without
+  a database the Postgres test skips, so `make test` passes without Docker.
+  ([`7087349`](https://github.com/RISHII7/pulse/commit/7087349))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
