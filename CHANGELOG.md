@@ -239,4 +239,25 @@ What every service puts around its calls to other services, in
   detector.
   ([`1faf37b`](https://github.com/RISHII7/pulse/commit/1faf37b))
 
+###### Dependency config: [#11](https://github.com/RISHII7/pulse/pull/11) (`feature/dependency-config`)
+
+- **`config.Need`**: a service says what it needs in prod, as extra arguments to
+  `config.Load`: `config.Database` for its own Postgres database, and
+  `config.Identity` for the identity service. A service that asks for nothing is
+  asked for nothing. Existing calls still compile.
+  ([`2ecdf37`](https://github.com/RISHII7/pulse/commit/2ecdf37))
+- **`IDENTITY_URL`**, in `Config.IdentityURL`: where to reach the identity
+  service. It defaults to `http://localhost:8081` in dev, and in prod it is
+  required only for a service that needs `Identity`. `DATABASE_URL` is now
+  required in prod only for a service that needs `Database`, with the same
+  message as before.
+  ([`2ecdf37`](https://github.com/RISHII7/pulse/commit/2ecdf37))
+- **Identity asks for its database**: `config.Load("identity", ":8081", os.Getenv,
+  config.Database)`, so it still refuses to start in prod without `DATABASE_URL`.
+  ([`c50b177`](https://github.com/RISHII7/pulse/commit/c50b177))
+- **Tests**: the existing cases pass the `Database` need, and a new test checks
+  the gateway case: with no needs `Load` succeeds in prod, and with the `Identity`
+  need it fails naming `IDENTITY_URL`.
+  ([`812c777`](https://github.com/RISHII7/pulse/commit/812c777))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
