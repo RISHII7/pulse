@@ -202,4 +202,41 @@ generated from the same file.
   it leaves the working tree unchanged, so the checked-in code is reproducible.
   ([`e074d34`](https://github.com/RISHII7/pulse/commit/e074d34))
 
+###### Service kit: [#10](https://github.com/RISHII7/pulse/pull/10) (`feature/service-kit`)
+
+What every service puts around its calls to other services, in
+`internal/platform/rpc`.
+
+- **Request ID**: `X-Request-Id` carries one ID from the gateway through every
+  service a request touches. `WithRequestID` and `RequestID` move it through the
+  context, and `NewRequestID` makes a 26 character random one.
+  ([`207f5c6`](https://github.com/RISHII7/pulse/commit/207f5c6))
+- **Request ID and logging interceptors**: a call keeps the ID it arrived with,
+  or gets a new one. Every call a handler serves, and every failed call a client
+  makes, is logged with the procedure, the code, the time and the ID. A bug, a
+  dependency that is down and a deadline count as our failures. A caller's
+  mistake and a cancelled call do not. A caller never sees an internal error's
+  text, only `internal error`. The real error stays in the log.
+  ([`12a5d9a`](https://github.com/RISHII7/pulse/commit/12a5d9a))
+- **Panic recovery**: a panic in a handler becomes an internal error, and the
+  log gets the stack and the request ID.
+  ([`333d1fb`](https://github.com/RISHII7/pulse/commit/333d1fb))
+- **Deadline interceptor**: a call gets at most the time given. A caller with
+  less time left keeps its own deadline, and the handler sees it.
+  ([`5c4a52b`](https://github.com/RISHII7/pulse/commit/5c4a52b))
+- **HTTP/2 without TLS in the shared server**: `http.Server.Protocols` now allows
+  HTTP/1.1 and unencrypted HTTP/2 on one port, so calls between services can share
+  one connection.
+  ([`aa365b9`](https://github.com/RISHII7/pulse/commit/aa365b9))
+- **`HandlerOptions` and `NewClient`**: the two entry points a service uses.
+  Handlers get the request ID, the log line and panic recovery. Generated clients
+  carry the ID, log failures and give up after `DefaultTimeout` (2 seconds), over
+  one shared HTTP/2 connection.
+  ([`7db6909`](https://github.com/RISHII7/pulse/commit/7db6909))
+- **Tests** on a real h2c server: request IDs and deadlines reaching the handler,
+  a coded error, a plain error and a panic as the caller sees them and as the log
+  records them, and a call to a handler that never answers. They pass with the race
+  detector.
+  ([`1faf37b`](https://github.com/RISHII7/pulse/commit/1faf37b))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
