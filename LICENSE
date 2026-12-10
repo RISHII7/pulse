@@ -1,0 +1,273 @@
+PULSE PROPRIETARY SOURCE-AVAILABLE LICENSE
+Version 1.0
+
+Copyright (c) 2026 RISHII7. All rights reserved.
+
+THIS IS NOT AN OPEN SOURCE LICENSE. READ IT CAREFULLY.
+
+This license is a legal agreement between RISHII7 ("Licensor") and any person
+or entity that accesses, views, downloads, or otherwise receives a copy of the
+Pulse software or any part of it ("You"). By accessing the Software You accept
+every term of this license. If You do not accept them, You must stop accessing
+the Software and delete every copy of it that You hold.
+
+-------------------------------------------------------------------------------
+1. DEFINITIONS
+-------------------------------------------------------------------------------
+
+1.1  "Software" means everything in this repository and every repository,
+     package, or archive derived from it, in any version, in source or compiled
+     form. This includes source code, build scripts, configuration, database
+     schemas and migrations, API definitions, tests, documentation, design
+     material, commit history, the name "Pulse", and all logos and branding.
+
+1.2  "Derivative Work" means any work that copies, adapts, translates, ports,
+     transforms, summarizes, or is otherwise based on the Software or any part
+     of it, including a work written in another language that follows the
+     Software's structure, logic, or design.
+
+1.3  "Use" means to run, execute, compile, build, install, deploy, host,
+     operate, test, benchmark, integrate, or otherwise put the Software to
+     work, for any purpose, whether commercial or not.
+
+1.4  "Distribute" means to copy, publish, upload, mirror, sell, rent, lease,
+     lend, sublicense, transfer, or otherwise make the Software available to
+     any third party, by any means and on any medium.
+
+-------------------------------------------------------------------------------
+2. OWNERSHIP
+-------------------------------------------------------------------------------
+
+2.1  The Software is licensed to You, never sold. The Licensor owns and keeps
+     all right, title, and interest in the Software, including all copyright,
+     trade secret, trademark, patent, and other intellectual property rights,
+     in every jurisdiction in the world.
+
+2.2  No right is granted to You except the limited permission in Section 3.
+     Every right that is not expressly granted is reserved by the Licensor.
+     Nothing in this license grants rights by implication, estoppel, course of
+     dealing, or otherwise.
+
+2.3  Publication of the Software on a public hosting service does not place it
+     in the public domain, does not make it open source, and does not waive
+     any right of the Licensor.
+
+-------------------------------------------------------------------------------
+3. THE ONLY PERMISSION GRANTED
+-------------------------------------------------------------------------------
+
+3.1  The Licensor grants You a limited, non-exclusive, non-transferable,
+     non-sublicensable, revocable permission to VIEW the Software, on the
+     hosting platform where the Licensor published it, for the sole purpose of
+     reading and personally understanding it.
+
+3.2  The Licensor may withdraw this permission from any person at any time,
+     for any reason, without notice.
+
+3.3  Nothing in this license limits the rights that the terms of service of
+     the hosting platform give to its users with respect to repositories on
+     that platform (for example, the platform's own viewing and forking
+     features). Those rights come from the platform's terms, not from this
+     license, and they are limited to the platform itself.
+
+-------------------------------------------------------------------------------
+4. RESTRICTIONS
+-------------------------------------------------------------------------------
+
+Unless You hold a separate written agreement signed by the Licensor, You must
+NOT, and must not permit or help anyone else to:
+
+4.1  Use the Software in any way, including in a production, staging,
+     development, evaluation, research, educational, or personal setting.
+
+4.2  Copy, clone, download, archive, mirror, or reproduce the Software, in
+     whole or in part, except for the transient copies that Your web browser
+     or the hosting platform make automatically while You view it under
+     Section 3.
+
+4.3  Modify, adapt, translate, port, or create any Derivative Work of the
+     Software.
+
+4.4  Distribute the Software or any Derivative Work, in source or compiled
+     form, for free or for payment.
+
+4.5  Sell, rent, lease, sublicense, lend, or otherwise commercialize the
+     Software, or offer it, or a service built on it, to any third party,
+     including as software-as-a-service, a hosted service, a managed service,
+     or an API.
+
+4.6  Reverse engineer, decompile, disassemble, or attempt to derive the
+     source code, algorithms, or design of any compiled or hosted form of the
+     Software, except where applicable law forbids this restriction.
+
+4.7  Copy the Software's code, architecture, structure, database design, API
+     design, naming, or documentation into another project, or write a
+     substantially similar work by consulting the Software.
+
+4.8  Remove, hide, or alter any copyright, license, ownership, or attribution
+     notice in the Software.
+
+4.9  Use the Software, or any output derived from it, to train, fine-tune,
+     evaluate, distill, or improve any machine learning model, language
+     model, code-generation system, or similar technology, or include it in
+     any dataset used for such a purpose.
+
+4.10 Scrape, crawl, bulk-download, or systematically extract the Software by
+     automated means.
+
+4.11 Publish benchmark results, security findings, or performance comparisons
+     of the Software without the Licensor's prior written consent.
+
+4.12 Use the name "Pulse", or any logo, domain, or branding of the Licensor,
+     to name, endorse, or promote any product, service, or organization, or
+     in any way that suggests affiliation with or approval by the Licensor.
+
+4.13 Use the Software to build, or help build, a product or service that
+     competes with the Licensor or with any product or service of the
+     Licensor.
+
+4.14 Bypass, disable, or interfere with any access control, licensing check,
+     or security feature related to the Software.
+
+4.15 Violate any applicable law or the rights of any third party in connection
+     with the Software.
+
+-------------------------------------------------------------------------------
+5. CONTRIBUTIONS
+-------------------------------------------------------------------------------
+
+5.1  The Licensor is the sole owner of the Software and is not obliged to
+     accept contributions of any kind.
+
+5.2  If You submit any code, documentation, idea, suggestion, or other
+     material for the Software (a "Contribution"), You irrevocably assign to
+     the Licensor all right, title, and interest in the Contribution,
+     including all intellectual property rights, worldwide and for the full
+     term of those rights. Where such an assignment is not permitted by law,
+     You grant the Licensor a perpetual, irrevocable, worldwide, exclusive,
+     royalty-free, fully paid, transferable, sublicensable license to use,
+     copy, modify, distribute, and exploit the Contribution in any way and
+     for any purpose, and You waive, to the extent permitted by law, all
+     moral rights in it.
+
+5.3  You represent and warrant that You wrote each Contribution Yourself, or
+     have the right to assign it, and that it does not infringe the rights of
+     anyone else.
+
+5.4  A Contribution gives You no ownership of, and no right to use, the
+     Software.
+
+-------------------------------------------------------------------------------
+6. THIRD-PARTY COMPONENTS
+-------------------------------------------------------------------------------
+
+6.1  The Software depends on third-party open source components that are not
+     part of the Software and are not written by the Licensor (for example,
+     the modules listed in go.mod). Each of those components stays under its
+     own license, and this license does not change or replace those licenses.
+
+6.2  This license applies only to the Licensor's own work.
+
+-------------------------------------------------------------------------------
+7. NO TRADEMARK LICENSE
+-------------------------------------------------------------------------------
+
+7.1  This license gives You no right to use the Licensor's names, trademarks,
+     service marks, logos, or domain names, except for the minimum fair
+     reference to the name "Pulse" needed to describe where the Software
+     comes from.
+
+-------------------------------------------------------------------------------
+8. TERMINATION
+-------------------------------------------------------------------------------
+
+8.1  This license ends automatically, and without notice, the moment You
+     breach any of its terms.
+
+8.2  The Licensor may also end it for any person at any time, for any reason,
+     by notice or by removing the Software.
+
+8.3  When this license ends, You must immediately stop all access to the
+     Software and permanently delete every copy of it and of any Derivative
+     Work that You hold or control, and must confirm this in writing if the
+     Licensor asks.
+
+8.4  Sections 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, and 12 survive termination.
+
+-------------------------------------------------------------------------------
+9. NO WARRANTY
+-------------------------------------------------------------------------------
+
+THE SOFTWARE IS PROVIDED "AS IS" AND "AS AVAILABLE", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS, IMPLIED, OR STATUTORY. THE LICENSOR DISCLAIMS ALL WARRANTIES,
+INCLUDING THE IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE, TITLE, NON-INFRINGEMENT, ACCURACY, AND UNINTERRUPTED OR ERROR-FREE
+OPERATION. THE SOFTWARE IS UNDER ACTIVE DEVELOPMENT AND MAY BE INCOMPLETE,
+INCORRECT, INSECURE, OR CHANGED OR REMOVED AT ANY TIME.
+
+-------------------------------------------------------------------------------
+10. LIMITATION OF LIABILITY
+-------------------------------------------------------------------------------
+
+TO THE FULLEST EXTENT PERMITTED BY LAW, THE LICENSOR WILL NOT BE LIABLE TO YOU
+OR ANYONE ELSE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY,
+PUNITIVE, OR CONSEQUENTIAL DAMAGES, OR FOR ANY LOSS OF PROFITS, REVENUE, DATA,
+GOODWILL, OR BUSINESS, ARISING OUT OF OR RELATED TO THE SOFTWARE OR THIS
+LICENSE, UNDER ANY THEORY OF LIABILITY, EVEN IF THE LICENSOR WAS TOLD THAT
+SUCH DAMAGES WERE POSSIBLE. WHERE A LIMIT ON LIABILITY CANNOT BE EXCLUDED BY
+LAW, THE LICENSOR'S TOTAL LIABILITY IS LIMITED TO ONE US DOLLAR (US$1.00).
+
+-------------------------------------------------------------------------------
+11. REMEDIES AND ENFORCEMENT
+-------------------------------------------------------------------------------
+
+11.1 You agree that a breach of Sections 3, 4, 5, or 7 would cause the
+     Licensor harm that money alone cannot repair, and that the Licensor may
+     therefore seek an injunction, specific performance, and any other
+     equitable relief from a court, without proving actual damages and
+     without posting a bond, in addition to every other remedy available.
+
+11.2 You will pay the Licensor's reasonable legal fees and costs of enforcing
+     this license against You, if a court finds that You breached it.
+
+11.3 The Licensor may also seek removal of infringing copies from any hosting
+     platform, search engine, package registry, or other service, including
+     by notices under the Digital Millennium Copyright Act and equivalent laws
+     in other countries.
+
+-------------------------------------------------------------------------------
+12. GENERAL
+-------------------------------------------------------------------------------
+
+12.1 Governing law. This license is governed by the laws of the jurisdiction in
+     which the Licensor resides, without regard to its conflict-of-laws rules.
+     The courts of that jurisdiction have exclusive authority over any dispute
+     arising from this license, and You submit to their authority. The
+     Licensor may also seek injunctive relief in any court that has
+     jurisdiction over You or over infringing activity.
+
+12.2 Entire agreement. This license is the entire agreement between You and
+     the Licensor about the Software and replaces any earlier understanding
+     about it. Only a document signed by the Licensor can change it.
+
+12.3 Severability. If a court finds any part of this license unenforceable,
+     that part is limited to the minimum extent needed, and the rest remains
+     in full effect.
+
+12.4 No waiver. The Licensor's delay or failure to enforce any term is not a
+     waiver of it or of any other term.
+
+12.5 Assignment. The Licensor may assign this license to anyone. You may not
+     assign it, or any right under it, without the Licensor's written consent.
+
+12.6 Headings. Section headings are for convenience and do not affect meaning.
+
+12.7 Language. If this license is translated, the English version controls.
+
+-------------------------------------------------------------------------------
+13. CONTACT AND COMMERCIAL LICENSING
+-------------------------------------------------------------------------------
+
+To ask for permission to do anything that this license does not allow, contact
+the Licensor through the GitHub profile https://github.com/RISHII7 . Nothing is
+permitted until a written agreement is signed by the Licensor.
