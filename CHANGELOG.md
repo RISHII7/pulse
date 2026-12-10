@@ -153,7 +153,7 @@ Work in progress on the shared base every Pulse service is built on. It reaches
   a database the Postgres test skips, so `make test` passes without Docker.
   ([`7087349`](https://github.com/RISHII7/pulse/commit/7087349))
 
-##### Services That Talk (`feature/services-that-talk`)
+##### Services That Talk: [#14](https://github.com/RISHII7/pulse/pull/14) (`feature/services-that-talk`)
 
 Services that call each other through checked contracts, with one public gateway
 in front of them. It is built from sub-features, each recorded below with its own
