@@ -5,3 +5,7 @@ up:
 
 down:
 	docker compose down -v
+
+run-%:
+	go build -o bin/$* ./cmd/$*
+	exec bin/$*
