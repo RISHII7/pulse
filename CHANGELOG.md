@@ -101,4 +101,25 @@ Work in progress on the shared base every Pulse service is built on. It reaches
   and requires a clean stop. Passes under the race detector.
   ([`2d4ac7c`](https://github.com/RISHII7/pulse/commit/2d4ac7c))
 
+##### Postgres, a database per service: [#4](https://github.com/RISHII7/pulse/pull/4) (`feature/postgres-per-service`)
+
+- **Local Postgres**: `docker-compose.yml` runs a pinned `postgres:18.7-alpine`
+  with a healthcheck on the real `identity` database, so
+  `docker compose up -d --wait` returns only when it is ready.
+  `deploy/postgres/init.sql` creates the `identity` database on first start.
+  One server on a laptop, and a database per service.
+  ([`a9bf17a`](https://github.com/RISHII7/pulse/commit/a9bf17a))
+- **`internal/platform/postgres`**: `postgres.Open(ctx, url, service)` returns a
+  `pgxpool` pool that has already proved Postgres answers. It sets `MaxConns` 8,
+  a 30 minute connection lifetime, a 5 minute idle time, a 3 second connect
+  timeout, `application_name` to the service name and `timezone` to UTC. Its
+  `Ping` plugs straight into `server.AddCheck`.
+  ([`0119525`](https://github.com/RISHII7/pulse/commit/0119525))
+- **Dependencies**: `github.com/jackc/pgx/v5` v5.13.0 and its indirect
+  requirements, added to `go.mod` and `go.sum`.
+  ([`0119525`](https://github.com/RISHII7/pulse/commit/0119525))
+- **Pool test**: asks a real Postgres for its database name, time zone and
+  application name. Skips with a clear message when no database is running.
+  ([`3c15928`](https://github.com/RISHII7/pulse/commit/3c15928))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
