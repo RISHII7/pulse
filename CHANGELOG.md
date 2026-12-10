@@ -153,4 +153,180 @@ Work in progress on the shared base every Pulse service is built on. It reaches
   a database the Postgres test skips, so `make test` passes without Docker.
   ([`7087349`](https://github.com/RISHII7/pulse/commit/7087349))
 
+##### Services That Talk: [#14](https://github.com/RISHII7/pulse/pull/14) (`feature/services-that-talk`)
+
+Services that call each other through checked contracts, with one public gateway
+in front of them. It is built from sub-features, each recorded below with its own
+pull requests.
+
+###### Protobuf contract: [#9](https://github.com/RISHII7/pulse/pull/9) (`feature/protobuf-contract`)
+
+The contract every service call is written against. Services describe what they
+offer in protobuf files, buf checks them, and Go code for both sides is
+generated from the same file.
+
+**Schema: [#7](https://github.com/RISHII7/pulse/pull/7) (`feature/protobuf-contract-schema`)**
+
+- **buf configuration** (`buf.yaml`, version 2): one module rooted at `proto/`,
+  lint with the `STANDARD` rules (versioned package, one request and one
+  response message per call, naming conventions) and breaking-change detection
+  in the `FILE` category.
+  ([`11e3400`](https://github.com/RISHII7/pulse/commit/11e3400))
+- **`OrganizationService`** in `proto/pulse/identity/v1/organizations.proto`
+  with `CreateOrganization` and `GetOrganization`. An `Organization` has an
+  `id`, a `name`, a `slug` and a `created_at` timestamp. Every call has its own
+  request and response message, so a response can grow new fields without
+  breaking callers. Validation rules are left to the handler. `buf lint` reports
+  no findings.
+  ([`974e201`](https://github.com/RISHII7/pulse/commit/974e201))
+
+**Code generation: [#8](https://github.com/RISHII7/pulse/pull/8) (`feature/protobuf-contract-codegen`)**
+
+- **`buf.gen.yaml`**: generates Go types with `protoc-gen-go` and the ConnectRPC
+  client and handler with `protoc-gen-connect-go`, into `gen/`. Managed mode
+  sets the Go package prefix to `github.com/RISHII7/pulse/gen`, so the contracts
+  carry no Go options. The `simple` option gives handlers the plain signature
+  `func(ctx, *Req) (*Res, error)`. `clean: true` keeps `gen/` exactly equal to
+  what the contracts produce.
+  ([`9420ebd`](https://github.com/RISHII7/pulse/commit/9420ebd))
+- **Generated code** for `OrganizationService`: the message types
+  (`organizations.pb.go`) and `OrganizationServiceClient`,
+  `OrganizationServiceHandler` and `UnimplementedOrganizationServiceHandler`
+  (`identityv1connect/organizations.connect.go`).
+  ([`bfaad79`](https://github.com/RISHII7/pulse/commit/bfaad79))
+- **Dependencies**: `connectrpc.com/connect` v1.21.1 and
+  `google.golang.org/protobuf` v1.36.12 in `go.mod`, with their checksums, and
+  `github.com/google/go-cmp` v0.7.0 in `go.sum`.
+  ([`bfaad79`](https://github.com/RISHII7/pulse/commit/bfaad79))
+- **`make proto`**: runs `buf lint`, then `buf generate`. Verified that running
+  it leaves the working tree unchanged, so the checked-in code is reproducible.
+  ([`e074d34`](https://github.com/RISHII7/pulse/commit/e074d34))
+
+###### Service kit: [#10](https://github.com/RISHII7/pulse/pull/10) (`feature/service-kit`)
+
+What every service puts around its calls to other services, in
+`internal/platform/rpc`.
+
+- **Request ID**: `X-Request-Id` carries one ID from the gateway through every
+  service a request touches. `WithRequestID` and `RequestID` move it through the
+  context, and `NewRequestID` makes a 26 character random one.
+  ([`207f5c6`](https://github.com/RISHII7/pulse/commit/207f5c6))
+- **Request ID and logging interceptors**: a call keeps the ID it arrived with,
+  or gets a new one. Every call a handler serves, and every failed call a client
+  makes, is logged with the procedure, the code, the time and the ID. A bug, a
+  dependency that is down and a deadline count as our failures. A caller's
+  mistake and a cancelled call do not. A caller never sees an internal error's
+  text, only `internal error`. The real error stays in the log.
+  ([`12a5d9a`](https://github.com/RISHII7/pulse/commit/12a5d9a))
+- **Panic recovery**: a panic in a handler becomes an internal error, and the
+  log gets the stack and the request ID.
+  ([`333d1fb`](https://github.com/RISHII7/pulse/commit/333d1fb))
+- **Deadline interceptor**: a call gets at most the time given. A caller with
+  less time left keeps its own deadline, and the handler sees it.
+  ([`5c4a52b`](https://github.com/RISHII7/pulse/commit/5c4a52b))
+- **HTTP/2 without TLS in the shared server**: `http.Server.Protocols` now allows
+  HTTP/1.1 and unencrypted HTTP/2 on one port, so calls between services can share
+  one connection.
+  ([`aa365b9`](https://github.com/RISHII7/pulse/commit/aa365b9))
+- **`HandlerOptions` and `NewClient`**: the two entry points a service uses.
+  Handlers get the request ID, the log line and panic recovery. Generated clients
+  carry the ID, log failures and give up after `DefaultTimeout` (2 seconds), over
+  one shared HTTP/2 connection.
+  ([`7db6909`](https://github.com/RISHII7/pulse/commit/7db6909))
+- **Tests** on a real h2c server: request IDs and deadlines reaching the handler,
+  a coded error, a plain error and a panic as the caller sees them and as the log
+  records them, and a call to a handler that never answers. They pass with the race
+  detector.
+  ([`1faf37b`](https://github.com/RISHII7/pulse/commit/1faf37b))
+
+###### Dependency config: [#11](https://github.com/RISHII7/pulse/pull/11) (`feature/dependency-config`)
+
+- **`config.Need`**: a service says what it needs in prod, as extra arguments to
+  `config.Load`: `config.Database` for its own Postgres database, and
+  `config.Identity` for the identity service. A service that asks for nothing is
+  asked for nothing. Existing calls still compile.
+  ([`2ecdf37`](https://github.com/RISHII7/pulse/commit/2ecdf37))
+- **`IDENTITY_URL`**, in `Config.IdentityURL`: where to reach the identity
+  service. It defaults to `http://localhost:8081` in dev, and in prod it is
+  required only for a service that needs `Identity`. `DATABASE_URL` is now
+  required in prod only for a service that needs `Database`, with the same
+  message as before.
+  ([`2ecdf37`](https://github.com/RISHII7/pulse/commit/2ecdf37))
+- **Identity asks for its database**: `config.Load("identity", ":8081", os.Getenv,
+  config.Database)`, so it still refuses to start in prod without `DATABASE_URL`.
+  ([`c50b177`](https://github.com/RISHII7/pulse/commit/c50b177))
+- **Tests**: the existing cases pass the `Database` need, and a new test checks
+  the gateway case: with no needs `Load` succeeds in prod, and with the `Identity`
+  need it fails naming `IDENTITY_URL`.
+  ([`812c777`](https://github.com/RISHII7/pulse/commit/812c777))
+
+###### Identity organizations: [#12](https://github.com/RISHII7/pulse/pull/12) (`feature/identity-organizations`)
+
+The identity service answers `OrganizationService` calls, in `internal/identity`.
+
+- **Domain**: `Organization` (a tenant: ID, name, slug, creation time), the errors
+  `ErrNotFound` and `ErrSlugTaken`, and the `Store` interface the handler depends
+  on. The handler does not know where organizations are kept.
+  ([`e2c6d61`](https://github.com/RISHII7/pulse/commit/e2c6d61))
+- **`MemoryStore`**: two maps behind a mutex. The slug check and the write happen
+  under one lock, so two requests for the same slug cannot both win. A restart
+  forgets everything, and a Postgres-backed store can replace it later by
+  implementing the same two methods.
+  ([`85a25ba`](https://github.com/RISHII7/pulse/commit/85a25ba))
+- **`Handler`**: implements `OrganizationService`. A name is trimmed and must be 1
+  to 100 characters. A slug must be 3 to 40 lowercase letters and digits in groups
+  joined by single dashes. IDs are UUIDv7 and times are UTC. A taken slug answers
+  `already_exists`, an unknown ID `not_found` and bad input `invalid_argument`,
+  with a message the caller can act on.
+  ([`3ca2962`](https://github.com/RISHII7/pulse/commit/3ca2962))
+- **Handler tests**: ten create cases (good, dashes, same slug again, blank name,
+  101 character name, too short, capitals, space, trailing dash, double dash) with
+  a UUIDv7 check on each ID, and three read cases (found, unknown ID, not a UUID).
+  ([`2020fa4`](https://github.com/RISHII7/pulse/commit/2020fa4))
+- **Wired into the service**: `cmd/identity` mounts the handler with
+  `rpc.HandlerOptions`, so it has a request ID, a log line per call and panic
+  recovery. Health checks, the Postgres pool and graceful shutdown are untouched.
+  Verified by running it against a real Postgres and calling it with curl: create,
+  read, a repeated slug, a bad slug and an unknown ID all answer with the right
+  code, and a request ID sent by the caller appears in the log.
+  ([`f2e4dab`](https://github.com/RISHII7/pulse/commit/f2e4dab))
+
+###### Gateway: [#13](https://github.com/RISHII7/pulse/pull/13) (`feature/gateway`)
+
+Pulse's only public door: REST and JSON on the outside, ConnectRPC to the
+services behind it.
+
+- **Public JSON and body decoding** in `internal/gateway`: `API` holds a logger
+  and the identity client, so a test can stand in for identity. The public
+  `organization` JSON is ours to keep stable, whatever the contract inside does.
+  A request body is one JSON object of at most 1 MiB, with no unknown fields and
+  nothing after it.
+  ([`02c394c`](https://github.com/RISHII7/pulse/commit/02c394c))
+- **Error mapping**: `invalid_argument` becomes 400, `not_found` 404,
+  `already_exists` 409, `unavailable` 503, `deadline_exceeded` 504, and anything
+  else 500. Every error has the same JSON body: `code`, `message` and
+  `request_id`. A 4xx carries the service's message. A 5xx carries only the status
+  text, so addresses and error text never reach the caller.
+  ([`37a8c6e`](https://github.com/RISHII7/pulse/commit/37a8c6e))
+- **Request ID and log line**: every request gets an ID of the gateway's own, sent
+  back in `X-Request-Id`, passed on to identity, and written in one `http` log
+  line with the method, path, status and time.
+  ([`f1a9b79`](https://github.com/RISHII7/pulse/commit/f1a9b79))
+- **Routes**: `POST /v1/organizations` answers 201 with a `Location` header, and
+  `GET /v1/organizations/{id}` answers 200. A body that cannot be decoded answers
+  400 without reaching identity.
+  ([`7b65aaf`](https://github.com/RISHII7/pulse/commit/7b65aaf))
+- **Tests**: eight status cases, which also check that nothing from the inside
+  leaks into the body, and four bad bodies that must answer 400 without calling
+  identity, with the request ID in the error body equal to the header.
+  ([`bc493a4`](https://github.com/RISHII7/pulse/commit/bc493a4))
+- **`cmd/gateway`**: listens on `:8080`, needs `IDENTITY_URL` in prod and no
+  database, and is built the same way as identity: config, JSON logs, signal
+  handling, the identity client with a 2 second timeout, and graceful shutdown.
+  `/readyz` does not check identity yet.
+  ([`bcd54aa`](https://github.com/RISHII7/pulse/commit/bcd54aa))
+- **`api/gateway.http`**: runnable requests for create, read back, an unknown ID,
+  a repeated slug, a bad slug and readiness.
+  ([`edf2804`](https://github.com/RISHII7/pulse/commit/edf2804))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
