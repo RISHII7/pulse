@@ -59,4 +59,23 @@ Work in progress on the shared base every Pulse service is built on. It reaches
   repository root so they cannot hide the `internal/platform/logs` package.
   ([`238b18f`](https://github.com/RISHII7/pulse/commit/238b18f))
 
+##### Config and logs: [#2](https://github.com/RISHII7/pulse/pull/2) (`feature/config-and-logs`)
+
+- **`internal/platform/config`**: `config.Load(service, defaultAddr, getenv)`
+  reads `PULSE_ENV`, `HTTP_ADDR`, `DATABASE_URL`, `LOG_LEVEL` and
+  `SHUTDOWN_TIMEOUT` once at startup. On a laptop every value has a default,
+  including a dev database URL that matches the docker-compose Postgres. In
+  `prod`, `DATABASE_URL` is required. An unknown `PULSE_ENV` is an error, never
+  a silent fallback to `dev`. All problems are reported together, each naming
+  its variable.
+  ([`704f2a4`](https://github.com/RISHII7/pulse/commit/704f2a4))
+- **Config tests**: a table-driven test covering laptop defaults, prod with and
+  without a database URL, an unknown environment, a bad log level and a bad
+  shutdown timeout.
+  ([`33889bb`](https://github.com/RISHII7/pulse/commit/33889bb))
+- **`internal/platform/logs`**: `logs.New(w, service, level)` returns a JSON
+  `slog` logger that puts the service name on every line and writes timestamps
+  in UTC with millisecond precision.
+  ([`41aed80`](https://github.com/RISHII7/pulse/commit/41aed80))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
