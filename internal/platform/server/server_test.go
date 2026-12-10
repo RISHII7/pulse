@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHealth(t *testing.T) {
@@ -35,5 +36,16 @@ func TestHealth(t *testing.T) {
 				t.Fatalf("got %d %s, want %d %s", rec.Code, body, tt.status, tt.body)
 			}
 		})
+	}
+}
+
+// TestRunStops starts a real server on a free port, cancels its context, and expects a clean stop.
+func TestRunStops(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- New(slog.New(slog.DiscardHandler)).Run(ctx, "localhost:0", time.Second) }()
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run returned %v, want a clean stop", err)
 	}
 }
