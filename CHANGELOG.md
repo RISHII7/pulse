@@ -122,4 +122,20 @@ Work in progress on the shared base every Pulse service is built on. It reaches
   application name. Skips with a clear message when no database is running.
   ([`3c15928`](https://github.com/RISHII7/pulse/commit/3c15928))
 
+##### The identity service: [#5](https://github.com/RISHII7/pulse/pull/5) (`feature/identity-service`)
+
+- **`cmd/identity`**: the first Pulse service, for users, organizations and who
+  may do what. It listens on `:8081` and wires together config, the JSON logger,
+  signal handling (Ctrl+C and `SIGTERM`), the Postgres pool and the HTTP server,
+  with `/readyz` depending on the database. It has no business routes yet. Every
+  failure returns an error to `main`, which prints `identity: <reason>` and
+  exits with status 1, so deferred cleanup always runs. Verified against a real
+  Postgres: `/readyz` answers `503` while the database is down, `/healthz` stays
+  `200`, and `/readyz` recovers when the database returns.
+  ([`5988341`](https://github.com/RISHII7/pulse/commit/5988341))
+- **`api/identity.http`**: runnable REST Client requests for liveness and
+  readiness, with the base URL held in one variable. One file per service will
+  live in `api/`.
+  ([`ee5ad01`](https://github.com/RISHII7/pulse/commit/ee5ad01))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
