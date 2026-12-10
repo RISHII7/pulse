@@ -260,4 +260,35 @@ What every service puts around its calls to other services, in
   need it fails naming `IDENTITY_URL`.
   ([`812c777`](https://github.com/RISHII7/pulse/commit/812c777))
 
+###### Identity organizations: [#12](https://github.com/RISHII7/pulse/pull/12) (`feature/identity-organizations`)
+
+The identity service answers `OrganizationService` calls, in `internal/identity`.
+
+- **Domain**: `Organization` (a tenant: ID, name, slug, creation time), the errors
+  `ErrNotFound` and `ErrSlugTaken`, and the `Store` interface the handler depends
+  on. The handler does not know where organizations are kept.
+  ([`e2c6d61`](https://github.com/RISHII7/pulse/commit/e2c6d61))
+- **`MemoryStore`**: two maps behind a mutex. The slug check and the write happen
+  under one lock, so two requests for the same slug cannot both win. A restart
+  forgets everything, and a Postgres-backed store can replace it later by
+  implementing the same two methods.
+  ([`85a25ba`](https://github.com/RISHII7/pulse/commit/85a25ba))
+- **`Handler`**: implements `OrganizationService`. A name is trimmed and must be 1
+  to 100 characters. A slug must be 3 to 40 lowercase letters and digits in groups
+  joined by single dashes. IDs are UUIDv7 and times are UTC. A taken slug answers
+  `already_exists`, an unknown ID `not_found` and bad input `invalid_argument`,
+  with a message the caller can act on.
+  ([`3ca2962`](https://github.com/RISHII7/pulse/commit/3ca2962))
+- **Handler tests**: ten create cases (good, dashes, same slug again, blank name,
+  101 character name, too short, capitals, space, trailing dash, double dash) with
+  a UUIDv7 check on each ID, and three read cases (found, unknown ID, not a UUID).
+  ([`2020fa4`](https://github.com/RISHII7/pulse/commit/2020fa4))
+- **Wired into the service**: `cmd/identity` mounts the handler with
+  `rpc.HandlerOptions`, so it has a request ID, a log line per call and panic
+  recovery. Health checks, the Postgres pool and graceful shutdown are untouched.
+  Verified by running it against a real Postgres and calling it with curl: create,
+  read, a repeated slug, a bad slug and an unknown ID all answer with the right
+  code, and a request ID sent by the caller appears in the log.
+  ([`f2e4dab`](https://github.com/RISHII7/pulse/commit/f2e4dab))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
