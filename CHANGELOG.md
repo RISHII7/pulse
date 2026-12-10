@@ -153,4 +153,25 @@ Work in progress on the shared base every Pulse service is built on. It reaches
   a database the Postgres test skips, so `make test` passes without Docker.
   ([`7087349`](https://github.com/RISHII7/pulse/commit/7087349))
 
+##### Protobuf contract (`feature/protobuf-contract`)
+
+The contract every service call is written against. Services describe what they
+offer in protobuf files, buf checks them, and Go code for both sides is
+generated from the same file.
+
+###### Schema: [#7](https://github.com/RISHII7/pulse/pull/7) (`feature/protobuf-contract-schema`)
+
+- **buf configuration** (`buf.yaml`, version 2): one module rooted at `proto/`,
+  lint with the `STANDARD` rules (versioned package, one request and one
+  response message per call, naming conventions) and breaking-change detection
+  in the `FILE` category.
+  ([`11e3400`](https://github.com/RISHII7/pulse/commit/11e3400))
+- **`OrganizationService`** in `proto/pulse/identity/v1/organizations.proto`
+  with `CreateOrganization` and `GetOrganization`. An `Organization` has an
+  `id`, a `name`, a `slug` and a `created_at` timestamp. Every call has its own
+  request and response message, so a response can grow new fields without
+  breaking callers. Validation rules are left to the handler. `buf lint` reports
+  no findings.
+  ([`974e201`](https://github.com/RISHII7/pulse/commit/974e201))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
