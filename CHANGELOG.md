@@ -153,13 +153,19 @@ Work in progress on the shared base every Pulse service is built on. It reaches
   a database the Postgres test skips, so `make test` passes without Docker.
   ([`7087349`](https://github.com/RISHII7/pulse/commit/7087349))
 
-##### Protobuf contract (`feature/protobuf-contract`)
+##### Services That Talk (`feature/services-that-talk`)
+
+Services that call each other through checked contracts, with one public gateway
+in front of them. It is built from sub-features, each recorded below with its own
+pull requests.
+
+###### Protobuf contract: [#9](https://github.com/RISHII7/pulse/pull/9) (`feature/protobuf-contract`)
 
 The contract every service call is written against. Services describe what they
 offer in protobuf files, buf checks them, and Go code for both sides is
 generated from the same file.
 
-###### Schema: [#7](https://github.com/RISHII7/pulse/pull/7) (`feature/protobuf-contract-schema`)
+**Schema: [#7](https://github.com/RISHII7/pulse/pull/7) (`feature/protobuf-contract-schema`)**
 
 - **buf configuration** (`buf.yaml`, version 2): one module rooted at `proto/`,
   lint with the `STANDARD` rules (versioned package, one request and one
@@ -174,7 +180,7 @@ generated from the same file.
   no findings.
   ([`974e201`](https://github.com/RISHII7/pulse/commit/974e201))
 
-###### Code generation: [#8](https://github.com/RISHII7/pulse/pull/8) (`feature/protobuf-contract-codegen`)
+**Code generation: [#8](https://github.com/RISHII7/pulse/pull/8) (`feature/protobuf-contract-codegen`)**
 
 - **`buf.gen.yaml`**: generates Go types with `protoc-gen-go` and the ConnectRPC
   client and handler with `protoc-gen-connect-go`, into `gen/`. Managed mode
