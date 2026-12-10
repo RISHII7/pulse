@@ -78,4 +78,27 @@ Work in progress on the shared base every Pulse service is built on. It reaches
   in UTC with millisecond precision.
   ([`41aed80`](https://github.com/RISHII7/pulse/commit/41aed80))
 
+##### A server that starts and stops well: [#3](https://github.com/RISHII7/pulse/pull/3) (`feature/http-server`)
+
+- **`internal/platform/server`**: the HTTP server every service runs.
+  `server.New(log)` answers `GET /healthz` (liveness, checks nothing else, on
+  purpose) and `GET /readyz` (readiness, runs every registered check under a 2
+  second limit and answers `503` naming what is down). `AddCheck` registers a
+  dependency, `Handle` adds a route with `net/http` patterns, and `ServeHTTP`
+  lets tests call the server without a network. A failing check's error is
+  logged and never sent to the caller.
+  ([`3e8b9c8`](https://github.com/RISHII7/pulse/commit/3e8b9c8))
+- **Health endpoint tests**: four table-driven cases checking exact status
+  codes and bodies, including that `/healthz` stays `200` while a check fails.
+  ([`b0b0b98`](https://github.com/RISHII7/pulse/commit/b0b0b98))
+- **`Server.Run(ctx, addr, grace)`**: listens first so a busy port fails at
+  once, sets `ReadHeaderTimeout` 5s, `ReadTimeout` 10s, `WriteTimeout` 30s and
+  `IdleTimeout` 2m, routes the server's own error log through the JSON logger,
+  and on cancel stops accepting connections and gives in-flight requests up to
+  `grace` to finish.
+  ([`4d3a93e`](https://github.com/RISHII7/pulse/commit/4d3a93e))
+- **Lifecycle test**: starts a real server on a free port, cancels it at once
+  and requires a clean stop. Passes under the race detector.
+  ([`2d4ac7c`](https://github.com/RISHII7/pulse/commit/2d4ac7c))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
