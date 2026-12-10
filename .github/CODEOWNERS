@@ -1,0 +1,18 @@
+# CODEOWNERS
+#
+# GitHub reads this file to decide who must review a change. The LAST matching
+# pattern wins, so keep the broad rule first and the specific rules after it.
+# Docs: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+#
+# RISHII7 is the sole owner of Pulse. Every file in this repository, now and in
+# the future, requires the owner's review.
+
+# Default owner for everything in the repository.
+*                       @RISHII7
+
+# Ownership and governance files are called out explicitly, so a change to them
+# can never slip through under a broader rule added later.
+/.github/CODEOWNERS     @RISHII7
+/LICENSE                @RISHII7
+/CHANGELOG.md           @RISHII7
+/README.md              @RISHII7
