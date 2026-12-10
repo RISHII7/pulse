@@ -1,0 +1,164 @@
+# =============================================================================
+# Pulse .gitignore
+#
+# Rule of thumb: commit source, never commit anything a machine can rebuild,
+# and never commit anything that is secret or personal to one developer.
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Build output
+# `make run-<service>` compiles each service into bin/. Those binaries are
+# rebuilt on demand, are large, and differ per operating system.
+# -----------------------------------------------------------------------------
+/bin/
+/dist/
+/build/
+/out/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.a
+*.o
+
+# -----------------------------------------------------------------------------
+# Go tooling
+# -----------------------------------------------------------------------------
+# Test coverage and profiling output (go test -coverprofile / -cpuprofile ...)
+*.out
+*.prof
+*.pprof
+coverage.*
+cover.html
+profile.cov
+
+# Go workspace files are a per-developer choice (go.mod and go.sum ARE committed)
+go.work
+go.work.sum
+
+# Vendored dependencies are not used; modules are fetched from go.sum
+/vendor/
+
+# Delve debugger binaries and state
+__debug_bin*
+.dlv/
+
+# -----------------------------------------------------------------------------
+# Secrets and local configuration
+# Services read their settings from the environment (see internal/platform/config).
+# Real values live in each developer's shell or a local env file, never in git.
+# -----------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.env
+!*.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.jks
+*.kdbx
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+secrets/
+credentials*.json
+service-account*.json
+
+# Per-developer REST Client variables (api/*.http files ARE committed)
+.http-env
+http-client.private.env.json
+rest-client.env.json
+
+# -----------------------------------------------------------------------------
+# Local infrastructure state
+# docker-compose.yml keeps Postgres data inside Docker, but local overrides and
+# dumps made while debugging must not leak into the repository.
+# -----------------------------------------------------------------------------
+docker-compose.override.yml
+docker-compose.override.yaml
+/.data/
+/pgdata/
+*.sqlite
+*.sqlite3
+*.db
+*.dump
+*.bak
+*.sql.gz
+
+# -----------------------------------------------------------------------------
+# Logs and temporary files
+# -----------------------------------------------------------------------------
+*.log
+/logs/
+/tmp/
+/temp/
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+.#*
+
+# -----------------------------------------------------------------------------
+# Editors and IDEs
+# -----------------------------------------------------------------------------
+# Visual Studio Code (shared settings may be committed deliberately)
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+*.code-workspace
+
+# JetBrains (GoLand, IntelliJ)
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Vim, Emacs, Sublime Text
+*.sublime-project
+*.sublime-workspace
+.vim/
+Session.vim
+\#*\#
+
+# -----------------------------------------------------------------------------
+# Operating system files
+# -----------------------------------------------------------------------------
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# Linux
+.directory
+.Trash-*
+.nfs*
+
+# -----------------------------------------------------------------------------
+# AI assistant and agent tooling (local, per-developer state)
+# -----------------------------------------------------------------------------
+.claude/
+CLAUDE.local.md
+.cursor/
+.aider*
+.continue/
+.windsurf/

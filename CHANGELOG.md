@@ -41,5 +41,22 @@ and governance files. Code arrives with the first release, after the
   ([`7f2026d`](https://github.com/RISHII7/pulse/commit/7f2026d))
 - **CHANGELOG** (this file), in the Keep a Changelog format, with the rules for
   how it is maintained.
+  ([`553e181`](https://github.com/RISHII7/pulse/commit/553e181))
+
+#### Foundations epic (`epic/foundations`)
+
+Work in progress on the shared base every Pulse service is built on. It reaches
+`develop` when the whole epic is finished.
+
+##### Project scaffold: [#1](https://github.com/RISHII7/pulse/pull/1) (`feature/project-scaffold`)
+
+- **Go module** `github.com/RISHII7/pulse` targeting Go 1.27.4, with no
+  dependencies yet. Each change adds the dependencies it imports.
+  ([`dde565b`](https://github.com/RISHII7/pulse/commit/dde565b))
+- **`.gitignore`** covering build output, Go tooling files, secrets and keys,
+  local infrastructure state, logs and temporary files, editor and OS files, and
+  AI tool state. The `/logs/`, `/tmp/` and `/temp/` rules are anchored to the
+  repository root so they cannot hide the `internal/platform/logs` package.
+  ([`238b18f`](https://github.com/RISHII7/pulse/commit/238b18f))
 
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
