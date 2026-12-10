@@ -4,7 +4,10 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net/http"
+	"runtime/debug"
 	"time"
 
 	"connectrpc.com/connect"
@@ -74,4 +77,13 @@ func classify(err error) (code string, failed bool) {
 // internal is all a caller hears about a failure that's ours. The details stay in our log.
 func internal() error {
 	return connect.NewError(connect.CodeInternal, errors.New("internal error"))
+}
+
+// recovered turns a panic in a handler into an internal error, and logs the stack.
+func recovered(log *slog.Logger) connect.HandlerOption {
+	return connect.WithRecover(func(ctx context.Context, spec connect.Spec, _ http.Header, p any) error {
+		log.ErrorContext(ctx, "panic", "procedure", spec.Procedure, "panic", fmt.Sprint(p),
+			"stack", string(debug.Stack()), "request_id", RequestID(ctx))
+		return internal()
+	})
 }
