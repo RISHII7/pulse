@@ -291,4 +291,42 @@ The identity service answers `OrganizationService` calls, in `internal/identity`
   code, and a request ID sent by the caller appears in the log.
   ([`f2e4dab`](https://github.com/RISHII7/pulse/commit/f2e4dab))
 
+###### Gateway: [#13](https://github.com/RISHII7/pulse/pull/13) (`feature/gateway`)
+
+Pulse's only public door: REST and JSON on the outside, ConnectRPC to the
+services behind it.
+
+- **Public JSON and body decoding** in `internal/gateway`: `API` holds a logger
+  and the identity client, so a test can stand in for identity. The public
+  `organization` JSON is ours to keep stable, whatever the contract inside does.
+  A request body is one JSON object of at most 1 MiB, with no unknown fields and
+  nothing after it.
+  ([`02c394c`](https://github.com/RISHII7/pulse/commit/02c394c))
+- **Error mapping**: `invalid_argument` becomes 400, `not_found` 404,
+  `already_exists` 409, `unavailable` 503, `deadline_exceeded` 504, and anything
+  else 500. Every error has the same JSON body: `code`, `message` and
+  `request_id`. A 4xx carries the service's message. A 5xx carries only the status
+  text, so addresses and error text never reach the caller.
+  ([`37a8c6e`](https://github.com/RISHII7/pulse/commit/37a8c6e))
+- **Request ID and log line**: every request gets an ID of the gateway's own, sent
+  back in `X-Request-Id`, passed on to identity, and written in one `http` log
+  line with the method, path, status and time.
+  ([`f1a9b79`](https://github.com/RISHII7/pulse/commit/f1a9b79))
+- **Routes**: `POST /v1/organizations` answers 201 with a `Location` header, and
+  `GET /v1/organizations/{id}` answers 200. A body that cannot be decoded answers
+  400 without reaching identity.
+  ([`7b65aaf`](https://github.com/RISHII7/pulse/commit/7b65aaf))
+- **Tests**: eight status cases, which also check that nothing from the inside
+  leaks into the body, and four bad bodies that must answer 400 without calling
+  identity, with the request ID in the error body equal to the header.
+  ([`bc493a4`](https://github.com/RISHII7/pulse/commit/bc493a4))
+- **`cmd/gateway`**: listens on `:8080`, needs `IDENTITY_URL` in prod and no
+  database, and is built the same way as identity: config, JSON logs, signal
+  handling, the identity client with a 2 second timeout, and graceful shutdown.
+  `/readyz` does not check identity yet.
+  ([`bcd54aa`](https://github.com/RISHII7/pulse/commit/bcd54aa))
+- **`api/gateway.http`**: runnable requests for create, read back, an unknown ID,
+  a repeated slug, a bad slug and readiness.
+  ([`edf2804`](https://github.com/RISHII7/pulse/commit/edf2804))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
