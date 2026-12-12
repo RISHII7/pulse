@@ -37,6 +37,8 @@ func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/organizations", a.createOrganization)
 	mux.HandleFunc("GET /v1/organizations/{id}", a.getOrganization)
+	mux.HandleFunc("POST /v1/organizations/{org}/members", a.addMember)
+	mux.HandleFunc("GET /v1/organizations/{org}/members", a.listMembers)
 	return a.observe(mux)
 }
 
