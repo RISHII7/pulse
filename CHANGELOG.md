@@ -707,4 +707,20 @@ A test that makes a forgotten token check impossible to merge.
   `ListMembers` panicked.
   ([`b5d91d9`](https://github.com/RISHII7/pulse/commit/b5d91d9))
 
+###### The pulse command: [#28](https://github.com/RISHII7/pulse/pull/28) (`feature/pulse-token-command`)
+
+A tool for the people who run Pulse.
+
+- **`pulse token -tenant <organization id> [-sub <who>]`** signs an internal token
+  and prints it, and nothing else, so a service can be called by hand with `curl`.
+  It reads `TOKEN_SIGNING_KEY`, the gateway's own setting, and uses `authn`, so
+  its tokens have the gateway's key ID, issuer, audience and 60 second life. The
+  subject defaults to `operator`, to tell a call made by hand from one that came
+  through the gateway as `anonymous`, and a token with no tenant is what the
+  gateway signs for creating an organization. A bad tenant or key is one line on
+  standard error and exit status 1. Verified with the gateway and identity
+  running: a token for Acme lists its member, a token for a tenant with nobody
+  lists none, and a token with no tenant answers `permission_denied`.
+  ([`201cb5c`](https://github.com/RISHII7/pulse/commit/201cb5c))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
