@@ -329,4 +329,208 @@ services behind it.
   a repeated slug, a bad slug and readiness.
   ([`edf2804`](https://github.com/RISHII7/pulse/commit/edf2804))
 
+##### Tenants That Never Leak: [#21](https://github.com/RISHII7/pulse/pull/21) (`feature/tenants-that-never-leak`)
+
+Customers' data kept apart by the database itself, not only by the code that
+asks for it. Identity moves from memory to its own Postgres database, gains
+members as its first tenant table, and Row-Level Security makes one tenant's rows
+invisible to every other tenant, even when a query forgets to filter. It is built
+from sub-features, each recorded below with its own pull request and commit links.
+
+###### Database roles and migrations: [#15](https://github.com/RISHII7/pulse/pull/15) (`feature/database-roles-and-migrations`)
+
+The service and its schema changes get different database logins, and schema
+changes get a tool.
+
+- **Two roles for identity** in `deploy/postgres/init.sql`: `identity_owner` owns
+  the database and its tables and runs the migrations, and `identity_app` is the
+  login of the running service and owns nothing. Only `identity_app` may connect,
+  `PUBLIC` loses its default right to connect, and default privileges give
+  `identity_app` exactly `SELECT`, `INSERT`, `UPDATE` and `DELETE` on every table
+  the owner creates. A service that owns nothing cannot change its schema or
+  switch off row security.
+  ([`049ad0a`](https://github.com/RISHII7/pulse/commit/049ad0a))
+- **SQL is never formatted on save** in `.vscode/settings.json`. `init.sql` is a
+  `psql` script, and a SQL formatter joins its `\connect identity` line to the
+  statement after it, which silently removes every grant and makes the service
+  fail with `permission denied for table organizations` (SQLSTATE 42501). The
+  setting is tracked, so it holds on every machine.
+  ([`31e82c4`](https://github.com/RISHII7/pulse/commit/31e82c4))
+- **`MIGRATE_URL` and `config.Migrate`**: the database as the role that owns the
+  tables. A program that migrates asks for `Migrate` and then refuses to start in
+  prod without `MIGRATE_URL`. In dev both URLs have defaults, built from the
+  service name: `identity_app` for the service and `identity_owner` for the
+  migrations, each with its own name as the password. The old single superuser
+  default is gone.
+  ([`315c999`](https://github.com/RISHII7/pulse/commit/315c999))
+- **Test** that dev logs in as two different roles, so the service cannot
+  silently default to the owner and bypass row security later.
+  ([`c839d5e`](https://github.com/RISHII7/pulse/commit/c839d5e))
+- **`postgres.Migrate`**: applies the migrations a database has not seen, in
+  order, each in its own transaction, through a `goose` provider over an
+  `fs.FS`, and returns the names it applied together with the error. Adds
+  `github.com/pressly/goose/v3` v3.30.2 and its indirect dependencies, and moves
+  `golang.org/x/sync` and `golang.org/x/text` up one release.
+  ([`011863c`](https://github.com/RISHII7/pulse/commit/011863c))
+- **`internal/identity/migrations`**: the schema as numbered SQL files compiled
+  into the binary with `go:embed`, and the first one, `organizations` with a
+  `UNIQUE` slug, so the database enforces a taken slug.
+  ([`ae394fa`](https://github.com/RISHII7/pulse/commit/ae394fa))
+- **`cmd/migrate`**: `go run ./cmd/migrate identity` applies pending migrations
+  as the owner role and prints each one, or `identity is up to date`. An unknown
+  service is an error. Ctrl+C cancels a migration in progress. The service never
+  migrates itself.
+  ([`68c8986`](https://github.com/RISHII7/pulse/commit/68c8986))
+- **`make migrate` and `make psql-<service>`**: `psql` inside the Compose
+  Postgres as the service's app role, or as the owner with `as=owner`, with one
+  statement from `sql="..."`.
+  ([`ea27fe8`](https://github.com/RISHII7/pulse/commit/ea27fe8))
+
+###### Identity in Postgres: [#16](https://github.com/RISHII7/pulse/pull/16) (`feature/identity-postgres-store`)
+
+Organizations move from two maps in memory to identity's own database.
+
+- **`sqlc` configuration and the organization queries**: `sqlc.yaml` reads the
+  schema from the migrations folder, writes package `db` into
+  `internal/identity/db`, uses `pgx/v5`, and maps `uuid` to `uuid.UUID` and
+  `timestamptz` to `time.Time`. `CreateOrganization` and `GetOrganization` are
+  plain SQL in `queries/organizations.sql`. `make sqlc` regenerates the code.
+  ([`315b723`](https://github.com/RISHII7/pulse/commit/315b723))
+- **Generated database code** in `internal/identity/db`: `Queries` over a pool
+  or a transaction (`WithTx`), the `Organization` model and the two query
+  functions. Generated code is committed, so building needs no tool.
+  ([`72229f3`](https://github.com/RISHII7/pulse/commit/72229f3))
+- **`PostgresStore`**: a second implementation of `Store`. A taken slug is
+  Postgres's `unique_violation` (`23505`) and becomes `ErrSlugTaken`. No row
+  becomes `ErrNotFound`. Codes are matched, never messages, and the `UNIQUE`
+  constraint decides a race between two requests for one slug.
+  ([`3d25b5c`](https://github.com/RISHII7/pulse/commit/3d25b5c))
+- **`cmd/identity` uses it** on the pool it already opens. Organizations survive
+  a restart. On a fresh laptop the order is `make up`, `make migrate`,
+  `make run-identity`. Verified against a throwaway database: create, a repeated
+  slug answering `already_exists`, and a read after a restart.
+  ([`9ac6cf8`](https://github.com/RISHII7/pulse/commit/9ac6cf8))
+
+###### Tenant context: [#17](https://github.com/RISHII7/pulse/pull/17) (`feature/tenant-context`)
+
+How a tenant travels with a request, and a test that attacks any table that
+holds tenant data. No service uses it yet.
+
+- **Tenant in the context**: `tenant.With` and `tenant.From` carry the tenant on
+  the request instead of passing an ID through every function, and `ErrNoTenant`
+  is the error for asking without one. The nil UUID counts as no tenant. The
+  context key is unexported, so nothing else can overwrite it.
+  ([`8c17675`](https://github.com/RISHII7/pulse/commit/8c17675))
+- **`tenant.InTx`**: runs a function in a transaction that knows whose data it
+  works on. It sets `app.tenant_id` with `set_config(..., true)`, so the setting
+  is local and is gone when the transaction ends, and a pooled connection never
+  carries one tenant into the next request. With no tenant it returns
+  `ErrNoTenant` before it touches the database. The ID is a bound parameter.
+  ([`6eba11e`](https://github.com/RISHII7/pulse/commit/6eba11e))
+- **`tenanttest.NoLeak`**: a helper any service runs on every tenant table,
+  against a real Postgres. Tenant `a` tries to read, update and delete tenant
+  `b`'s row, three ways to find it, and must reach nothing. Writing a row into
+  `b`, by insert or by moving its own row, must fail with SQLSTATE `42501`. A
+  query with no tenant must fail, and each tenant must still read its own row.
+  ([`282e0be`](https://github.com/RISHII7/pulse/commit/282e0be))
+
+###### Identity members: [#18](https://github.com/RISHII7/pulse/pull/18) (`feature/identity-members`)
+
+Identity's first tenant table and its second service: the people in an
+organization.
+
+- **`MemberService` contract** in `members.proto`: `AddMember` and `ListMembers`,
+  and a `Member` with an ID, an email, a role and a creation time. It does not
+  carry its tenant. `organization_id` is the tenant as the caller typed it, and
+  a signed token replaces it later. `buf lint` is clean.
+  ([`0e51c65`](https://github.com/RISHII7/pulse/commit/0e51c65))
+- **Generated code** for the messages and for the Connect client and handler. The
+  organization code is unchanged.
+  ([`87f8132`](https://github.com/RISHII7/pulse/commit/87f8132))
+- **`members` table** (migration `00002`): `id` from `uuidv7()`, `tenant_id`
+  with a foreign key to `organizations` that cascades on delete, `email`, `role`
+  and `created_at`. `UNIQUE (tenant_id, email)` lets one email belong to two
+  organizations and never twice to one.
+  ([`a7b9e44`](https://github.com/RISHII7/pulse/commit/a7b9e44))
+- **Member queries** `AddMember` (`RETURNING *`) and `ListMembers` (filtered by
+  `tenant_id`, oldest first), and the regenerated `db` package with the `Member`
+  model.
+  ([`027eae7`](https://github.com/RISHII7/pulse/commit/027eae7))
+- **`Member`, `MemberStore` and `MemberHandler`**: the tenant is never a store
+  parameter, it comes from the context. The organization ID must be a UUID, the
+  email is parsed with `net/mail`, a display name is refused and the address is
+  lower-cased. The role is `owner`, `admin` or `member`.
+  ([`a14fc9c`](https://github.com/RISHII7/pulse/commit/a14fc9c))
+- **`ErrMemberExists` is `already_exists`**, so a repeated email is a conflict and
+  not an internal error.
+  ([`1fa2092`](https://github.com/RISHII7/pulse/commit/1fa2092))
+- **Members in `PostgresStore`**: `AddMember` and `ListMembers` read the tenant
+  from the context, run in `tenant.InTx` on a transaction bound with `WithTx`,
+  and map Postgres's codes: `23505` to `ErrMemberExists` and `23503` to
+  `ErrNotFound`. A tenant with no members gets an empty list.
+  ([`4027082`](https://github.com/RISHII7/pulse/commit/4027082))
+- **`pgtest.Open`**: a test database that is migrated as the owner and used as
+  the app role, the way the running service uses it. It skips with a clear
+  message when there is no Postgres.
+  ([`0364a4e`](https://github.com/RISHII7/pulse/commit/0364a4e))
+- **`TestMemberStore`**: Ada in two organizations, a repeated email, list scoping
+  and `ErrNoTenant` without a tenant, against a real Postgres. Its organizations
+  are removed when it ends, so the database is left as it was found.
+  ([`e2355ed`](https://github.com/RISHII7/pulse/commit/e2355ed))
+- **`cmd/identity` serves `MemberService`** beside `OrganizationService`, from one
+  `PostgresStore`, with the same request ID, log line and panic recovery. Verified
+  against a throwaway database with `curl`: a lower-cased member, a repeated
+  email answering `already_exists`, a bad role and a display name answering
+  `invalid_argument`, an unknown organization answering `not_found`, and a list
+  that holds only its own tenant's member.
+  ([`f7e0593`](https://github.com/RISHII7/pulse/commit/f7e0593))
+
+###### Gateway members: [#19](https://github.com/RISHII7/pulse/pull/19) (`feature/gateway-members`)
+
+The public door learns about members.
+
+- **The API reaches the member service**: `API` holds a `MemberServiceClient` and
+  `gateway.New(log, orgs, members)` takes it. `cmd/gateway` builds it with
+  `rpc.NewClient` for the same `IDENTITY_URL`, so it carries the request ID, logs
+  failures and gives up after 2 seconds. No behaviour changes.
+  ([`7646910`](https://github.com/RISHII7/pulse/commit/7646910))
+- **Member routes**: `POST /v1/organizations/{org}/members` answers 201 and
+  `GET /v1/organizations/{org}/members` answers 200 with `{"members": [...]}`,
+  oldest first and never `null`. The public `member` JSON has `id`, `email`, `role`
+  and `created_at`. The strict body decoder and the error mapping are shared with
+  organizations, so a repeated email is 409, an unknown organization 404 and a bad
+  body 400, and nothing from the inside reaches the caller. The organization comes
+  from the URL for now, and the code says so. Verified with identity and the
+  gateway running on a throwaway database.
+  ([`81a662a`](https://github.com/RISHII7/pulse/commit/81a662a))
+- **`api/gateway.http`**: a second organization, Ada joining Acme, Hank joining
+  Globex, and a list of each organization's members.
+  ([`0b6ee41`](https://github.com/RISHII7/pulse/commit/0b6ee41))
+
+###### Row-level security: [#20](https://github.com/RISHII7/pulse/pull/20) (`feature/row-level-security`)
+
+The second wall: the database refuses a query that crosses tenants, even when the
+code forgets to filter.
+
+- **Row-level security on `members`** (migration `00003`): `ENABLE` and `FORCE ROW
+  LEVEL SECURITY`, and one policy, `tenant_isolation`, comparing every row's
+  `tenant_id` with the `app.tenant_id` that `tenant.InTx` sets for the
+  transaction. `USING` decides which rows a statement sees, updates or deletes,
+  and `WITH CHECK` decides which rows it may write, so another tenant's row cannot
+  be inserted and a row cannot be moved to another tenant. Both fail with SQLSTATE
+  `42501`. `FORCE` applies the policy to the table's owner too. The setting is read
+  without `missing_ok`, so a query that never said whose data it wants fails
+  instead of returning all the rows or none. Verified on a throwaway database as
+  `identity_app`: before the migration a query without a `WHERE` returned Acme's
+  and Globex's members, and after it that query fails, Acme sees only Ada, and
+  Acme inserting a member for Globex is refused.
+  ([`f87c007`](https://github.com/RISHII7/pulse/commit/f87c007))
+- **`TestMembersDoNotLeak`**: runs `tenanttest.NoLeak` on `members` as the role the
+  service uses. Acme tries to read, update and delete Globex's member, three ways
+  to find it, and reaches nothing. Inserting a member for Globex and moving its own
+  member to Globex are refused by Postgres. A query with no tenant fails, and each
+  tenant still reads its own member. `TestMemberStore` remains the same wall,
+  tested through the store. Both pass with the race detector.
+  ([`5a21cdc`](https://github.com/RISHII7/pulse/commit/5a21cdc))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
