@@ -329,4 +329,61 @@ services behind it.
   a repeated slug, a bad slug and readiness.
   ([`edf2804`](https://github.com/RISHII7/pulse/commit/edf2804))
 
+##### Tenants That Never Leak (`feature/tenants-that-never-leak`)
+
+Customers' data kept apart by the database itself, not only by the code that
+asks for it. Identity moves from memory to its own Postgres database, gains
+members as its first tenant table, and Row-Level Security makes one tenant's rows
+invisible to every other tenant, even when a query forgets to filter. It is built
+from sub-features, each recorded below with its own pull request and commit links.
+
+###### Database roles and migrations: [#15](https://github.com/RISHII7/pulse/pull/15) (`feature/database-roles-and-migrations`)
+
+The service and its schema changes get different database logins, and schema
+changes get a tool.
+
+- **Two roles for identity** in `deploy/postgres/init.sql`: `identity_owner` owns
+  the database and its tables and runs the migrations, and `identity_app` is the
+  login of the running service and owns nothing. Only `identity_app` may connect,
+  `PUBLIC` loses its default right to connect, and default privileges give
+  `identity_app` exactly `SELECT`, `INSERT`, `UPDATE` and `DELETE` on every table
+  the owner creates. A service that owns nothing cannot change its schema or
+  switch off row security.
+  ([`049ad0a`](https://github.com/RISHII7/pulse/commit/049ad0a))
+- **SQL is never formatted on save** in `.vscode/settings.json`. `init.sql` is a
+  `psql` script, and a SQL formatter joins its `\connect identity` line to the
+  statement after it, which silently removes every grant and makes the service
+  fail with `permission denied for table organizations` (SQLSTATE 42501). The
+  setting is tracked, so it holds on every machine.
+  ([`31e82c4`](https://github.com/RISHII7/pulse/commit/31e82c4))
+- **`MIGRATE_URL` and `config.Migrate`**: the database as the role that owns the
+  tables. A program that migrates asks for `Migrate` and then refuses to start in
+  prod without `MIGRATE_URL`. In dev both URLs have defaults, built from the
+  service name: `identity_app` for the service and `identity_owner` for the
+  migrations, each with its own name as the password. The old single superuser
+  default is gone.
+  ([`315c999`](https://github.com/RISHII7/pulse/commit/315c999))
+- **Test** that dev logs in as two different roles, so the service cannot
+  silently default to the owner and bypass row security later.
+  ([`c839d5e`](https://github.com/RISHII7/pulse/commit/c839d5e))
+- **`postgres.Migrate`**: applies the migrations a database has not seen, in
+  order, each in its own transaction, through a `goose` provider over an
+  `fs.FS`, and returns the names it applied together with the error. Adds
+  `github.com/pressly/goose/v3` v3.30.2 and its indirect dependencies, and moves
+  `golang.org/x/sync` and `golang.org/x/text` up one release.
+  ([`011863c`](https://github.com/RISHII7/pulse/commit/011863c))
+- **`internal/identity/migrations`**: the schema as numbered SQL files compiled
+  into the binary with `go:embed`, and the first one, `organizations` with a
+  `UNIQUE` slug, so the database enforces a taken slug.
+  ([`ae394fa`](https://github.com/RISHII7/pulse/commit/ae394fa))
+- **`cmd/migrate`**: `go run ./cmd/migrate identity` applies pending migrations
+  as the owner role and prints each one, or `identity is up to date`. An unknown
+  service is an error. Ctrl+C cancels a migration in progress. The service never
+  migrates itself.
+  ([`68c8986`](https://github.com/RISHII7/pulse/commit/68c8986))
+- **`make migrate` and `make psql-<service>`**: `psql` inside the Compose
+  Postgres as the service's app role, or as the owner with `as=owner`, with one
+  statement from `sql="..."`.
+  ([`ea27fe8`](https://github.com/RISHII7/pulse/commit/ea27fe8))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
