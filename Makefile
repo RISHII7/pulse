@@ -1,4 +1,4 @@
-.PHONY: up down proto migrate test test-race
+.PHONY: up down proto sqlc migrate test test-race
 
 up:
 	docker compose up -d --wait
@@ -9,6 +9,9 @@ down:
 proto:
 	buf lint
 	buf generate
+
+sqlc:
+	sqlc generate
 
 migrate:
 	go run ./cmd/migrate identity
