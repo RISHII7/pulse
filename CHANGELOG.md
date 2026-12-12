@@ -533,4 +533,194 @@ code forgets to filter.
   tested through the store. Both pass with the race detector.
   ([`5a21cdc`](https://github.com/RISHII7/pulse/commit/5a21cdc))
 
+##### Tenant Context Everywhere: [#29](https://github.com/RISHII7/pulse/pull/29) (`feature/tenant-context-everywhere`)
+
+The tenant is decided once, at the front door, and proved to every service with a
+token it can check for itself. The gateway signs a short-lived token for each
+request, the services verify it, the tenant comes out of the token and not out of
+the request, and a service that forgets to ask for a token is caught by a test. It
+is built from sub-features, each recorded below with its own pull request and
+commit links.
+
+###### Internal tokens: [#22](https://github.com/RISHII7/pulse/pull/22) (`feature/internal-tokens`)
+
+`internal/platform/authn`: how one service proves to another who is calling.
+Nothing uses it yet.
+
+- **`Claims` and their context**: the tenant (the nil UUID when a call has none),
+  the subject and the permissions. The verified claims and the signed token
+  travel as two separate context values with their own unexported keys, so code
+  can tell a verified caller from none and a service can pass the token on.
+  ([`a7c0009`](https://github.com/RISHII7/pulse/commit/a7c0009))
+- **Signing keys and the published key set**: Ed25519 keys, `ParseKey` from 32
+  random bytes in base64, key IDs from a fingerprint of the public key, and the
+  JWKS document (RFC 8037) at `/.well-known/jwks.json`, written by `ServeHTTP`
+  and read back by `readKeys`, which keeps only well formed Ed25519 keys and
+  refuses a document with none.
+  ([`d3ac437`](https://github.com/RISHII7/pulse/commit/d3ac437))
+- **`Signer` and `Verifier`**: EdDSA tokens with the issuer `pulse-gateway`, the
+  audience `pulse-services`, a 60 second life and 5 seconds of clock leeway. The
+  verifier accepts only EdDSA, so a token cannot choose its own algorithm. Adds
+  `github.com/golang-jwt/jwt/v5` v5.4.0.
+  ([`fd06f0a`](https://github.com/RISHII7/pulse/commit/fd06f0a))
+- **Forgery tests**: an edited payload, an expired token, a key of an attacker's
+  own, their key under ours, another audience or issuer, no expiry, HMAC with our
+  public key as the secret, `none`, and garbage. Each must fail with its own
+  specific error.
+  ([`609b8d7`](https://github.com/RISHII7/pulse/commit/609b8d7))
+- **JWKS round trip**: what the gateway publishes is what a service reads.
+  ([`d5fa0e8`](https://github.com/RISHII7/pulse/commit/d5fa0e8))
+- **`Remote`**: the gateway's keys as a service sees them. Fetched over HTTP and
+  cached, fetched again only for an unknown key ID and at most once in 10 seconds,
+  so a flood of made-up keys costs a fixed amount. A lock lets a hundred requests
+  at a fresh service cause one fetch, and the fetch survives its first caller
+  giving up. A fetch failure is `ErrNoKeys`, our failure and not the caller's.
+  Keys already held keep working when the gateway is down.
+  ([`83d30f1`](https://github.com/RISHII7/pulse/commit/83d30f1))
+- **`Remote` test**: a hundred concurrent verifications cost one fetch, a new key
+  costs one more after the window, 150 made-up keys over three windows cost three,
+  and a gateway that is gone is `ErrNoKeys` for new keys only. The test owns the
+  clock and never sleeps.
+  ([`7125bb3`](https://github.com/RISHII7/pulse/commit/7125bb3))
+
+###### Token settings: [#23](https://github.com/RISHII7/pulse/pull/23) (`feature/token-settings`)
+
+The two settings that internal tokens need, each asked for only by the services that
+use it.
+
+- **`TOKEN_SIGNING_KEY` and `JWKS_URL`**: `Config.SigningKey` is the gateway's
+  private key, 32 random bytes in base64, and has no default anywhere.
+  `Config.JWKSURL` is where the gateway publishes the public half, and defaults in
+  dev to `http://localhost:8080/.well-known/jwks.json`. `config.Signing` is the need
+  of the service that signs, and `config.JWKS` of every service that checks. In prod
+  each refuses to start without its setting and names it. A service that asks for
+  neither is asked for neither.
+  ([`603459e`](https://github.com/RISHII7/pulse/commit/603459e))
+- **Tests**: prod without `TOKEN_SIGNING_KEY` fails naming it for `Signing`, and prod
+  without `JWKS_URL` fails naming it for `JWKS`.
+  ([`cc0c1f5`](https://github.com/RISHII7/pulse/commit/cc0c1f5))
+
+###### Gateway signs tokens: [#24](https://github.com/RISHII7/pulse/pull/24) (`feature/gateway-signs-tokens`)
+
+The gateway becomes the one place that decides who is calling.
+
+- **Signing key, `Signer` and the published key set**: `cmd/gateway` asks for
+  `config.Signing` and reads `TOKEN_SIGNING_KEY` with `authn.ParseKey`, and in dev
+  makes itself a new key at every start so a laptop needs no secret. It serves
+  `GET /.well-known/jwks.json`. `API` holds the signer, and the constructor is now
+  `New(log, tokens, orgs, members)`.
+  ([`9f5116c`](https://github.com/RISHII7/pulse/commit/9f5116c))
+- **`identify`**: every public route runs behind it. It takes the tenant from the
+  `{org}` in the path, which must be a UUID or the answer is 400 and identity is
+  not called, signs a token for it with the subject `anonymous`, and puts the token
+  in the request's context. A route with no organization, such as creating one, gets
+  a token for no tenant. The tenant is still the URL's, which sessions will replace,
+  and the code says so. What changes is that it is decided once, here.
+  ([`085b43e`](https://github.com/RISHII7/pulse/commit/085b43e))
+- **`TestIdentify`**: the token identity receives verifies with the gateway's own
+  keys and names the tenant in the URL. A tenant smuggled in the body is refused
+  with 400 before identity is called, and so is a path that is not a UUID. Run on its
+  own, the gateway answers the key set with one Ed25519 key, answers 405 to a POST
+  there, and answers 400 to a bad organization.
+  ([`94c4d0e`](https://github.com/RISHII7/pulse/commit/94c4d0e))
+
+###### RPC token checks: [#25](https://github.com/RISHII7/pulse/pull/25) (`feature/rpc-token-checks`)
+
+The kit checks tokens, and services stop having to remember to.
+
+- **`authenticate` and `bearer`**: a server lets a call in only with a valid
+  `Authorization: Bearer` token, and puts the verified claims, the signed token and
+  the tenant into the context. The caller is told one sentence, a valid internal
+  token is required, and the log gets the real reason. When the gateway's keys cannot
+  be fetched the answer is `unavailable`, which a caller may retry. A client sends
+  the context's token, so a service passes its caller's token on as it came.
+  ([`c4a5620`](https://github.com/RISHII7/pulse/commit/c4a5620))
+- **The tenant in the log line** of every call that has one, and nothing when it has
+  none.
+  ([`1cba19b`](https://github.com/RISHII7/pulse/commit/1cba19b))
+- **`HandlerOptions(log, tokens)` and `NewClient` use them**, in the order request
+  ID, authenticate, logging. A handler built with the kit cannot leave the check
+  out. `cmd/identity` asks for `config.JWKS` and builds a `Verifier` over
+  `authn.NewRemote`.
+  ([`5ac1f4b`](https://github.com/RISHII7/pulse/commit/5ac1f4b))
+- **A handler that runs out of time answers `deadline_exceeded`**, as ours, and not an
+  internal error, so a slow service down a chain becomes a 504 at the gateway.
+  ([`8e77682`](https://github.com/RISHII7/pulse/commit/8e77682))
+- **Tests**: a token for Acme reaches the handler with its tenant and subject, a
+  token for no tenant reaches it with none, no token and a token nobody trusts never
+  reach it, and the caller is never told why. A token passed through two services
+  arrives at the second with the tenant unchanged. Unfetchable keys are
+  `unavailable`. Verified with the gateway and identity running together: create,
+  add and list answer 201, 201 and 200, identity fetches the keys once, a direct call
+  with no token or a made-up token answers 401 with the same sentence, and the real
+  reason is in identity's log.
+  ([`e801a14`](https://github.com/RISHII7/pulse/commit/e801a14))
+
+###### Tenant from the token: [#26](https://github.com/RISHII7/pulse/pull/26) (`feature/tenant-from-token`)
+
+The tenant leaves the request: the contract has nowhere for a caller to say whose
+data it wants.
+
+- **Identity works for the token's tenant**: the member handler no longer parses
+  `organization_id` or sets the tenant, and uses the one `authenticate` put in the
+  context. A valid token with no tenant is `permission_denied` with `this call needs
+  a tenant`, not `unauthenticated` (no token) and not `internal` (our failure).
+  `TestMembersNeedATenant` runs on a store with no database, so a call that went as
+  far as the database would panic.
+  ([`f64fee9`](https://github.com/RISHII7/pulse/commit/f64fee9))
+- **The gateway stops sending the tenant** in the request. The member routes send
+  the email and the role, or nothing, and their status codes and JSON are unchanged.
+  ([`69ab081`](https://github.com/RISHII7/pulse/commit/69ab081))
+- **`buf` breaking rules go from `FILE` to `WIRE_JSON`**: the check guards what can go
+  wrong in production, an old caller's message meeting a new service, since the
+  compiler already catches a removed field in a repository that builds all its
+  callers together.
+  ([`af65a76`](https://github.com/RISHII7/pulse/commit/af65a76))
+- **`organization_id` is removed from `AddMemberRequest` and `ListMembersRequest`**
+  with `reserved` for the number and the name, so neither can be reused and an old
+  caller's field is ignored. `buf lint` is clean, and `buf breaking` reports nothing
+  with the new rules and reports exactly the two deleted fields with the old ones.
+  ([`4ad9257`](https://github.com/RISHII7/pulse/commit/4ad9257))
+- **Regenerated `members.pb.go`**, the only generated file that changes.
+  Verified with the gateway and identity running together: two tenants each see only
+  their own member, and a body that names another tenant answers 400.
+  ([`762f893`](https://github.com/RISHII7/pulse/commit/762f893))
+
+###### Every call needs a token: [#27](https://github.com/RISHII7/pulse/pull/27) (`feature/every-call-needs-a-token`)
+
+A test that makes a forgotten token check impossible to merge.
+
+- **`rpctest.RequireToken`**: walks the protobuf registry for every call of a
+  proto package, posts an empty body to each with no token, and requires 401. It
+  needs no list, because the contract is the list. A package with no calls fails, a
+  handler that panics is reported as having run without a token, and a call meant to
+  be open is listed by path and then required to really be open.
+  ([`140587a`](https://github.com/RISHII7/pulse/commit/140587a))
+- **`identity.Mount`**: one function that mounts every service of identity's
+  contract behind one set of handler options. `cmd/identity` calls it, and no longer
+  knows which services identity offers.
+  ([`540591a`](https://github.com/RISHII7/pulse/commit/540591a))
+- **`TestEveryCallNeedsAToken`**: runs `RequireToken` over `Mount` with nil stores,
+  so a call that is let in cannot go unnoticed or do harm. Broken on purpose in an
+  edit that was not committed, with the options left off the member service, it
+  failed for both of its calls: `AddMember` answered 400 without a token and
+  `ListMembers` panicked.
+  ([`b5d91d9`](https://github.com/RISHII7/pulse/commit/b5d91d9))
+
+###### The pulse command: [#28](https://github.com/RISHII7/pulse/pull/28) (`feature/pulse-token-command`)
+
+A tool for the people who run Pulse.
+
+- **`pulse token -tenant <organization id> [-sub <who>]`** signs an internal token
+  and prints it, and nothing else, so a service can be called by hand with `curl`.
+  It reads `TOKEN_SIGNING_KEY`, the gateway's own setting, and uses `authn`, so
+  its tokens have the gateway's key ID, issuer, audience and 60 second life. The
+  subject defaults to `operator`, to tell a call made by hand from one that came
+  through the gateway as `anonymous`, and a token with no tenant is what the
+  gateway signs for creating an organization. A bad tenant or key is one line on
+  standard error and exit status 1. Verified with the gateway and identity
+  running: a token for Acme lists its member, a token for a tenant with nobody
+  lists none, and a token with no tenant answers `permission_denied`.
+  ([`201cb5c`](https://github.com/RISHII7/pulse/commit/201cb5c))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
