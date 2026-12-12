@@ -533,7 +533,7 @@ code forgets to filter.
   tested through the store. Both pass with the race detector.
   ([`5a21cdc`](https://github.com/RISHII7/pulse/commit/5a21cdc))
 
-##### Tenant Context Everywhere (`feature/tenant-context-everywhere`)
+##### Tenant Context Everywhere: [#29](https://github.com/RISHII7/pulse/pull/29) (`feature/tenant-context-everywhere`)
 
 The tenant is decided once, at the front door, and proved to every service with a
 token it can check for itself. The gateway signs a short-lived token for each
