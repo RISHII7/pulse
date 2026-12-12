@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+
+	"github.com/RISHII7/pulse/internal/platform/tenant"
 )
 
 // requestID makes sure a call has an ID, on both sides. It comes from the caller's
@@ -41,6 +43,9 @@ func logging(log *slog.Logger) connect.UnaryInterceptorFunc {
 				"code", code,
 				"ms", time.Since(start).Milliseconds(),
 				"request_id", RequestID(ctx),
+			}
+			if id, ok := tenant.From(ctx); ok {
+				attrs = append(attrs, "tenant", id)
 			}
 			server := !req.Spec().IsClient
 			switch {
