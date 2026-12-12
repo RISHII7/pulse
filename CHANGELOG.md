@@ -600,4 +600,28 @@ use it.
   without `JWKS_URL` fails naming it for `JWKS`.
   ([`cc0c1f5`](https://github.com/RISHII7/pulse/commit/cc0c1f5))
 
+###### Gateway signs tokens: [#24](https://github.com/RISHII7/pulse/pull/24) (`feature/gateway-signs-tokens`)
+
+The gateway becomes the one place that decides who is calling.
+
+- **Signing key, `Signer` and the published key set**: `cmd/gateway` asks for
+  `config.Signing` and reads `TOKEN_SIGNING_KEY` with `authn.ParseKey`, and in dev
+  makes itself a new key at every start so a laptop needs no secret. It serves
+  `GET /.well-known/jwks.json`. `API` holds the signer, and the constructor is now
+  `New(log, tokens, orgs, members)`.
+  ([`9f5116c`](https://github.com/RISHII7/pulse/commit/9f5116c))
+- **`identify`**: every public route runs behind it. It takes the tenant from the
+  `{org}` in the path, which must be a UUID or the answer is 400 and identity is
+  not called, signs a token for it with the subject `anonymous`, and puts the token
+  in the request's context. A route with no organization, such as creating one, gets
+  a token for no tenant. The tenant is still the URL's, which sessions will replace,
+  and the code says so. What changes is that it is decided once, here.
+  ([`085b43e`](https://github.com/RISHII7/pulse/commit/085b43e))
+- **`TestIdentify`**: the token identity receives verifies with the gateway's own
+  keys and names the tenant in the URL. A tenant smuggled in the body is refused
+  with 400 before identity is called, and so is a path that is not a UUID. Run on its
+  own, the gateway answers the key set with one Ed25519 key, answers 405 to a POST
+  there, and answers 400 to a bad organization.
+  ([`94c4d0e`](https://github.com/RISHII7/pulse/commit/94c4d0e))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
