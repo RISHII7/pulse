@@ -10,6 +10,7 @@ import (
 
 	"github.com/RISHII7/pulse/gen/pulse/identity/v1/identityv1connect"
 	"github.com/RISHII7/pulse/internal/identity"
+	"github.com/RISHII7/pulse/internal/platform/authn"
 	"github.com/RISHII7/pulse/internal/platform/config"
 	"github.com/RISHII7/pulse/internal/platform/logs"
 	"github.com/RISHII7/pulse/internal/platform/postgres"
@@ -25,7 +26,7 @@ func main() {
 }
 
 func run() error {
-	cfg, err := config.Load("identity", ":8081", os.Getenv, config.Database)
+	cfg, err := config.Load("identity", ":8081", os.Getenv, config.Database, config.JWKS)
 	if err != nil {
 		return err
 	}
@@ -43,9 +44,10 @@ func run() error {
 	srv := server.New(log)
 	srv.AddCheck("postgres", db.Ping)
 	store := identity.NewPostgresStore(db)
+	tokens := authn.NewVerifier(authn.NewRemote(cfg.JWKSURL, log))
 	orgs := identity.NewHandler(store)
-	srv.Handle(identityv1connect.NewOrganizationServiceHandler(orgs, rpc.HandlerOptions(log)))
+	srv.Handle(identityv1connect.NewOrganizationServiceHandler(orgs, rpc.HandlerOptions(log, tokens)))
 	members := identity.NewMemberHandler(store)
-	srv.Handle(identityv1connect.NewMemberServiceHandler(members, rpc.HandlerOptions(log)))
+	srv.Handle(identityv1connect.NewMemberServiceHandler(members, rpc.HandlerOptions(log, tokens)))
 	return srv.Run(ctx, cfg.HTTPAddr, cfg.ShutdownTimeout)
 }
