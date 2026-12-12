@@ -1,4 +1,4 @@
-.PHONY: up down proto test test-race
+.PHONY: up down proto migrate test test-race
 
 up:
 	docker compose up -d --wait
@@ -9,6 +9,14 @@ down:
 proto:
 	buf lint
 	buf generate
+
+migrate:
+	go run ./cmd/migrate identity
+
+as ?= app
+
+psql-%:
+	docker compose exec postgres psql -U $*_$(as) -d $* $(if $(sql),-c "$(sql)")
 
 run-%:
 	go build -o bin/$* ./cmd/$*
