@@ -533,4 +533,54 @@ code forgets to filter.
   tested through the store. Both pass with the race detector.
   ([`5a21cdc`](https://github.com/RISHII7/pulse/commit/5a21cdc))
 
+##### Tenant Context Everywhere (`feature/tenant-context-everywhere`)
+
+The tenant is decided once, at the front door, and proved to every service with a
+token it can check for itself. The gateway signs a short-lived token for each
+request, the services verify it, the tenant comes out of the token and not out of
+the request, and a service that forgets to ask for a token is caught by a test. It
+is built from sub-features, each recorded below with its own pull request and
+commit links.
+
+###### Internal tokens: [#22](https://github.com/RISHII7/pulse/pull/22) (`feature/internal-tokens`)
+
+`internal/platform/authn`: how one service proves to another who is calling.
+Nothing uses it yet.
+
+- **`Claims` and their context**: the tenant (the nil UUID when a call has none),
+  the subject and the permissions. The verified claims and the signed token
+  travel as two separate context values with their own unexported keys, so code
+  can tell a verified caller from none and a service can pass the token on.
+  ([`a7c0009`](https://github.com/RISHII7/pulse/commit/a7c0009))
+- **Signing keys and the published key set**: Ed25519 keys, `ParseKey` from 32
+  random bytes in base64, key IDs from a fingerprint of the public key, and the
+  JWKS document (RFC 8037) at `/.well-known/jwks.json`, written by `ServeHTTP`
+  and read back by `readKeys`, which keeps only well formed Ed25519 keys and
+  refuses a document with none.
+  ([`d3ac437`](https://github.com/RISHII7/pulse/commit/d3ac437))
+- **`Signer` and `Verifier`**: EdDSA tokens with the issuer `pulse-gateway`, the
+  audience `pulse-services`, a 60 second life and 5 seconds of clock leeway. The
+  verifier accepts only EdDSA, so a token cannot choose its own algorithm. Adds
+  `github.com/golang-jwt/jwt/v5` v5.4.0.
+  ([`fd06f0a`](https://github.com/RISHII7/pulse/commit/fd06f0a))
+- **Forgery tests**: an edited payload, an expired token, a key of an attacker's
+  own, their key under ours, another audience or issuer, no expiry, HMAC with our
+  public key as the secret, `none`, and garbage. Each must fail with its own
+  specific error.
+  ([`609b8d7`](https://github.com/RISHII7/pulse/commit/609b8d7))
+- **JWKS round trip**: what the gateway publishes is what a service reads.
+  ([`d5fa0e8`](https://github.com/RISHII7/pulse/commit/d5fa0e8))
+- **`Remote`**: the gateway's keys as a service sees them. Fetched over HTTP and
+  cached, fetched again only for an unknown key ID and at most once in 10 seconds,
+  so a flood of made-up keys costs a fixed amount. A lock lets a hundred requests
+  at a fresh service cause one fetch, and the fetch survives its first caller
+  giving up. A fetch failure is `ErrNoKeys`, our failure and not the caller's.
+  Keys already held keep working when the gateway is down.
+  ([`83d30f1`](https://github.com/RISHII7/pulse/commit/83d30f1))
+- **`Remote` test**: a hundred concurrent verifications cost one fetch, a new key
+  costs one more after the window, 150 made-up keys over three windows cost three,
+  and a gateway that is gone is `ErrNoKeys` for new keys only. The test owns the
+  clock and never sleeps.
+  ([`7125bb3`](https://github.com/RISHII7/pulse/commit/7125bb3))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
