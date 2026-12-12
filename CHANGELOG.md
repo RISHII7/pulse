@@ -434,4 +434,55 @@ holds tenant data. No service uses it yet.
   query with no tenant must fail, and each tenant must still read its own row.
   ([`282e0be`](https://github.com/RISHII7/pulse/commit/282e0be))
 
+###### Identity members: [#18](https://github.com/RISHII7/pulse/pull/18) (`feature/identity-members`)
+
+Identity's first tenant table and its second service: the people in an
+organization.
+
+- **`MemberService` contract** in `members.proto`: `AddMember` and `ListMembers`,
+  and a `Member` with an ID, an email, a role and a creation time. It does not
+  carry its tenant. `organization_id` is the tenant as the caller typed it, and
+  a signed token replaces it later. `buf lint` is clean.
+  ([`0e51c65`](https://github.com/RISHII7/pulse/commit/0e51c65))
+- **Generated code** for the messages and for the Connect client and handler. The
+  organization code is unchanged.
+  ([`87f8132`](https://github.com/RISHII7/pulse/commit/87f8132))
+- **`members` table** (migration `00002`): `id` from `uuidv7()`, `tenant_id`
+  with a foreign key to `organizations` that cascades on delete, `email`, `role`
+  and `created_at`. `UNIQUE (tenant_id, email)` lets one email belong to two
+  organizations and never twice to one.
+  ([`a7b9e44`](https://github.com/RISHII7/pulse/commit/a7b9e44))
+- **Member queries** `AddMember` (`RETURNING *`) and `ListMembers` (filtered by
+  `tenant_id`, oldest first), and the regenerated `db` package with the `Member`
+  model.
+  ([`027eae7`](https://github.com/RISHII7/pulse/commit/027eae7))
+- **`Member`, `MemberStore` and `MemberHandler`**: the tenant is never a store
+  parameter, it comes from the context. The organization ID must be a UUID, the
+  email is parsed with `net/mail`, a display name is refused and the address is
+  lower-cased. The role is `owner`, `admin` or `member`.
+  ([`a14fc9c`](https://github.com/RISHII7/pulse/commit/a14fc9c))
+- **`ErrMemberExists` is `already_exists`**, so a repeated email is a conflict and
+  not an internal error.
+  ([`1fa2092`](https://github.com/RISHII7/pulse/commit/1fa2092))
+- **Members in `PostgresStore`**: `AddMember` and `ListMembers` read the tenant
+  from the context, run in `tenant.InTx` on a transaction bound with `WithTx`,
+  and map Postgres's codes: `23505` to `ErrMemberExists` and `23503` to
+  `ErrNotFound`. A tenant with no members gets an empty list.
+  ([`4027082`](https://github.com/RISHII7/pulse/commit/4027082))
+- **`pgtest.Open`**: a test database that is migrated as the owner and used as
+  the app role, the way the running service uses it. It skips with a clear
+  message when there is no Postgres.
+  ([`0364a4e`](https://github.com/RISHII7/pulse/commit/0364a4e))
+- **`TestMemberStore`**: Ada in two organizations, a repeated email, list scoping
+  and `ErrNoTenant` without a tenant, against a real Postgres. Its organizations
+  are removed when it ends, so the database is left as it was found.
+  ([`e2355ed`](https://github.com/RISHII7/pulse/commit/e2355ed))
+- **`cmd/identity` serves `MemberService`** beside `OrganizationService`, from one
+  `PostgresStore`, with the same request ID, log line and panic recovery. Verified
+  against a throwaway database with `curl`: a lower-cased member, a repeated
+  email answering `already_exists`, a bad role and a display name answering
+  `invalid_argument`, an unknown organization answering `not_found`, and a list
+  that holds only its own tenant's member.
+  ([`f7e0593`](https://github.com/RISHII7/pulse/commit/f7e0593))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
