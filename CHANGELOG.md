@@ -656,4 +656,34 @@ The kit checks tokens, and services stop having to remember to.
   reason is in identity's log.
   ([`e801a14`](https://github.com/RISHII7/pulse/commit/e801a14))
 
+###### Tenant from the token: [#26](https://github.com/RISHII7/pulse/pull/26) (`feature/tenant-from-token`)
+
+The tenant leaves the request: the contract has nowhere for a caller to say whose
+data it wants.
+
+- **Identity works for the token's tenant**: the member handler no longer parses
+  `organization_id` or sets the tenant, and uses the one `authenticate` put in the
+  context. A valid token with no tenant is `permission_denied` with `this call needs
+  a tenant`, not `unauthenticated` (no token) and not `internal` (our failure).
+  `TestMembersNeedATenant` runs on a store with no database, so a call that went as
+  far as the database would panic.
+  ([`f64fee9`](https://github.com/RISHII7/pulse/commit/f64fee9))
+- **The gateway stops sending the tenant** in the request. The member routes send
+  the email and the role, or nothing, and their status codes and JSON are unchanged.
+  ([`69ab081`](https://github.com/RISHII7/pulse/commit/69ab081))
+- **`buf` breaking rules go from `FILE` to `WIRE_JSON`**: the check guards what can go
+  wrong in production, an old caller's message meeting a new service, since the
+  compiler already catches a removed field in a repository that builds all its
+  callers together.
+  ([`af65a76`](https://github.com/RISHII7/pulse/commit/af65a76))
+- **`organization_id` is removed from `AddMemberRequest` and `ListMembersRequest`**
+  with `reserved` for the number and the name, so neither can be reused and an old
+  caller's field is ignored. `buf lint` is clean, and `buf breaking` reports nothing
+  with the new rules and reports exactly the two deleted fields with the old ones.
+  ([`4ad9257`](https://github.com/RISHII7/pulse/commit/4ad9257))
+- **Regenerated `members.pb.go`**, the only generated file that changes.
+  Verified with the gateway and identity running together: two tenants each see only
+  their own member, and a body that names another tenant answers 400.
+  ([`762f893`](https://github.com/RISHII7/pulse/commit/762f893))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
