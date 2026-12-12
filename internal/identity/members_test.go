@@ -10,6 +10,7 @@ import (
 	"github.com/RISHII7/pulse/internal/identity/migrations"
 	"github.com/RISHII7/pulse/internal/platform/postgres/pgtest"
 	"github.com/RISHII7/pulse/internal/platform/tenant"
+	"github.com/RISHII7/pulse/internal/platform/tenant/tenanttest"
 )
 
 // newOrg stores an organization with a slug nobody else has, and returns its ID.
@@ -26,7 +27,18 @@ func newOrg(t *testing.T, store *PostgresStore, name string) uuid.UUID {
 	return id
 }
 
-// Members through the store, the code the handlers really call: one tenant at a time.
+// Tenant a tries every way to reach tenant b's members, in SQL, as the role the service uses.
+func TestMembersDoNotLeak(t *testing.T) {
+	db := pgtest.Open(t, "identity", migrations.FS)
+	store := NewPostgresStore(db)
+	acme, globex := newOrg(t, store, "Acme Inc"), newOrg(t, store, "Globex")
+
+	const insert = `INSERT INTO members (tenant_id, email, role)
+		VALUES ($1, 'ada@acme.test', 'owner') RETURNING id`
+	tenanttest.NoLeak(t, db, "members", insert, acme, globex)
+}
+
+// The same wall, through the store: the code the handlers really call.
 func TestMemberStore(t *testing.T) {
 	db := pgtest.Open(t, "identity", migrations.FS)
 	store := NewPostgresStore(db)

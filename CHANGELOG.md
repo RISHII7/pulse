@@ -507,4 +507,30 @@ The public door learns about members.
   Globex, and a list of each organization's members.
   ([`0b6ee41`](https://github.com/RISHII7/pulse/commit/0b6ee41))
 
+###### Row-level security: [#20](https://github.com/RISHII7/pulse/pull/20) (`feature/row-level-security`)
+
+The second wall: the database refuses a query that crosses tenants, even when the
+code forgets to filter.
+
+- **Row-level security on `members`** (migration `00003`): `ENABLE` and `FORCE ROW
+  LEVEL SECURITY`, and one policy, `tenant_isolation`, comparing every row's
+  `tenant_id` with the `app.tenant_id` that `tenant.InTx` sets for the
+  transaction. `USING` decides which rows a statement sees, updates or deletes,
+  and `WITH CHECK` decides which rows it may write, so another tenant's row cannot
+  be inserted and a row cannot be moved to another tenant. Both fail with SQLSTATE
+  `42501`. `FORCE` applies the policy to the table's owner too. The setting is read
+  without `missing_ok`, so a query that never said whose data it wants fails
+  instead of returning all the rows or none. Verified on a throwaway database as
+  `identity_app`: before the migration a query without a `WHERE` returned Acme's
+  and Globex's members, and after it that query fails, Acme sees only Ada, and
+  Acme inserting a member for Globex is refused.
+  ([`f87c007`](https://github.com/RISHII7/pulse/commit/f87c007))
+- **`TestMembersDoNotLeak`**: runs `tenanttest.NoLeak` on `members` as the role the
+  service uses. Acme tries to read, update and delete Globex's member, three ways
+  to find it, and reaches nothing. Inserting a member for Globex and moving its own
+  member to Globex are refused by Postgres. A query with no tenant fails, and each
+  tenant still reads its own member. `TestMemberStore` remains the same wall,
+  tested through the store. Both pass with the race detector.
+  ([`5a21cdc`](https://github.com/RISHII7/pulse/commit/5a21cdc))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
