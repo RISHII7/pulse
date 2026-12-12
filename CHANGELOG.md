@@ -485,4 +485,26 @@ organization.
   that holds only its own tenant's member.
   ([`f7e0593`](https://github.com/RISHII7/pulse/commit/f7e0593))
 
+###### Gateway members: [#19](https://github.com/RISHII7/pulse/pull/19) (`feature/gateway-members`)
+
+The public door learns about members.
+
+- **The API reaches the member service**: `API` holds a `MemberServiceClient` and
+  `gateway.New(log, orgs, members)` takes it. `cmd/gateway` builds it with
+  `rpc.NewClient` for the same `IDENTITY_URL`, so it carries the request ID, logs
+  failures and gives up after 2 seconds. No behaviour changes.
+  ([`7646910`](https://github.com/RISHII7/pulse/commit/7646910))
+- **Member routes**: `POST /v1/organizations/{org}/members` answers 201 and
+  `GET /v1/organizations/{org}/members` answers 200 with `{"members": [...]}`,
+  oldest first and never `null`. The public `member` JSON has `id`, `email`, `role`
+  and `created_at`. The strict body decoder and the error mapping are shared with
+  organizations, so a repeated email is 409, an unknown organization 404 and a bad
+  body 400, and nothing from the inside reaches the caller. The organization comes
+  from the URL for now, and the code says so. Verified with identity and the
+  gateway running on a throwaway database.
+  ([`81a662a`](https://github.com/RISHII7/pulse/commit/81a662a))
+- **`api/gateway.http`**: a second organization, Ada joining Acme, Hank joining
+  Globex, and a list of each organization's members.
+  ([`0b6ee41`](https://github.com/RISHII7/pulse/commit/0b6ee41))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
