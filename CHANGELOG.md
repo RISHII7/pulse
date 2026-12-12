@@ -686,4 +686,25 @@ data it wants.
   their own member, and a body that names another tenant answers 400.
   ([`762f893`](https://github.com/RISHII7/pulse/commit/762f893))
 
+###### Every call needs a token: [#27](https://github.com/RISHII7/pulse/pull/27) (`feature/every-call-needs-a-token`)
+
+A test that makes a forgotten token check impossible to merge.
+
+- **`rpctest.RequireToken`**: walks the protobuf registry for every call of a
+  proto package, posts an empty body to each with no token, and requires 401. It
+  needs no list, because the contract is the list. A package with no calls fails, a
+  handler that panics is reported as having run without a token, and a call meant to
+  be open is listed by path and then required to really be open.
+  ([`140587a`](https://github.com/RISHII7/pulse/commit/140587a))
+- **`identity.Mount`**: one function that mounts every service of identity's
+  contract behind one set of handler options. `cmd/identity` calls it, and no longer
+  knows which services identity offers.
+  ([`540591a`](https://github.com/RISHII7/pulse/commit/540591a))
+- **`TestEveryCallNeedsAToken`**: runs `RequireToken` over `Mount` with nil stores,
+  so a call that is let in cannot go unnoticed or do harm. Broken on purpose in an
+  edit that was not committed, with the options left off the member service, it
+  failed for both of its calls: `AddMember` answered 400 without a token and
+  `ListMembers` panicked.
+  ([`b5d91d9`](https://github.com/RISHII7/pulse/commit/b5d91d9))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
