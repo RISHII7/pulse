@@ -10,6 +10,14 @@ import (
 	"uuid"
 )
 
+type Member struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	Email     string
+	Role      string
+	CreatedAt time.Time
+}
+
 type Organization struct {
 	ID        uuid.UUID
 	Name      string
