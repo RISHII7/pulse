@@ -386,4 +386,29 @@ changes get a tool.
   statement from `sql="..."`.
   ([`ea27fe8`](https://github.com/RISHII7/pulse/commit/ea27fe8))
 
+###### Identity in Postgres: [#16](https://github.com/RISHII7/pulse/pull/16) (`feature/identity-postgres-store`)
+
+Organizations move from two maps in memory to identity's own database.
+
+- **`sqlc` configuration and the organization queries**: `sqlc.yaml` reads the
+  schema from the migrations folder, writes package `db` into
+  `internal/identity/db`, uses `pgx/v5`, and maps `uuid` to `uuid.UUID` and
+  `timestamptz` to `time.Time`. `CreateOrganization` and `GetOrganization` are
+  plain SQL in `queries/organizations.sql`. `make sqlc` regenerates the code.
+  ([`315b723`](https://github.com/RISHII7/pulse/commit/315b723))
+- **Generated database code** in `internal/identity/db`: `Queries` over a pool
+  or a transaction (`WithTx`), the `Organization` model and the two query
+  functions. Generated code is committed, so building needs no tool.
+  ([`72229f3`](https://github.com/RISHII7/pulse/commit/72229f3))
+- **`PostgresStore`**: a second implementation of `Store`. A taken slug is
+  Postgres's `unique_violation` (`23505`) and becomes `ErrSlugTaken`. No row
+  becomes `ErrNotFound`. Codes are matched, never messages, and the `UNIQUE`
+  constraint decides a race between two requests for one slug.
+  ([`3d25b5c`](https://github.com/RISHII7/pulse/commit/3d25b5c))
+- **`cmd/identity` uses it** on the pool it already opens. Organizations survive
+  a restart. On a fresh laptop the order is `make up`, `make migrate`,
+  `make run-identity`. Verified against a throwaway database: create, a repeated
+  slug answering `already_exists`, and a read after a restart.
+  ([`9ac6cf8`](https://github.com/RISHII7/pulse/commit/9ac6cf8))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
