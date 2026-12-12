@@ -43,10 +43,12 @@ and governance files. Code arrives with the first release, after the
   how it is maintained.
   ([`553e181`](https://github.com/RISHII7/pulse/commit/553e181))
 
-#### Foundations epic (`epic/foundations`)
+#### Foundations epic: [#30](https://github.com/RISHII7/pulse/pull/30) (`epic/foundations`)
 
-Work in progress on the shared base every Pulse service is built on. It reaches
-`develop` when the whole epic is finished.
+The shared base every Pulse service is built on, and the first two services built
+on it: identity and the gateway. It is complete. It is made of nine features, three
+of them built from sub-features, each recorded below with its own pull request and
+commit links, and pull request 30 brings it into `develop`.
 
 ##### Project scaffold: [#1](https://github.com/RISHII7/pulse/pull/1) (`feature/project-scaffold`)
 
