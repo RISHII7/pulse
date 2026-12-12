@@ -411,4 +411,27 @@ Organizations move from two maps in memory to identity's own database.
   slug answering `already_exists`, and a read after a restart.
   ([`9ac6cf8`](https://github.com/RISHII7/pulse/commit/9ac6cf8))
 
+###### Tenant context: [#17](https://github.com/RISHII7/pulse/pull/17) (`feature/tenant-context`)
+
+How a tenant travels with a request, and a test that attacks any table that
+holds tenant data. No service uses it yet.
+
+- **Tenant in the context**: `tenant.With` and `tenant.From` carry the tenant on
+  the request instead of passing an ID through every function, and `ErrNoTenant`
+  is the error for asking without one. The nil UUID counts as no tenant. The
+  context key is unexported, so nothing else can overwrite it.
+  ([`8c17675`](https://github.com/RISHII7/pulse/commit/8c17675))
+- **`tenant.InTx`**: runs a function in a transaction that knows whose data it
+  works on. It sets `app.tenant_id` with `set_config(..., true)`, so the setting
+  is local and is gone when the transaction ends, and a pooled connection never
+  carries one tenant into the next request. With no tenant it returns
+  `ErrNoTenant` before it touches the database. The ID is a bound parameter.
+  ([`6eba11e`](https://github.com/RISHII7/pulse/commit/6eba11e))
+- **`tenanttest.NoLeak`**: a helper any service runs on every tenant table,
+  against a real Postgres. Tenant `a` tries to read, update and delete tenant
+  `b`'s row, three ways to find it, and must reach nothing. Writing a row into
+  `b`, by insert or by moving its own row, must fail with SQLSTATE `42501`. A
+  query with no tenant must fail, and each tenant must still read its own row.
+  ([`282e0be`](https://github.com/RISHII7/pulse/commit/282e0be))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
