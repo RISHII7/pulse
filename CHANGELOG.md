@@ -624,4 +624,36 @@ The gateway becomes the one place that decides who is calling.
   there, and answers 400 to a bad organization.
   ([`94c4d0e`](https://github.com/RISHII7/pulse/commit/94c4d0e))
 
+###### RPC token checks: [#25](https://github.com/RISHII7/pulse/pull/25) (`feature/rpc-token-checks`)
+
+The kit checks tokens, and services stop having to remember to.
+
+- **`authenticate` and `bearer`**: a server lets a call in only with a valid
+  `Authorization: Bearer` token, and puts the verified claims, the signed token and
+  the tenant into the context. The caller is told one sentence, a valid internal
+  token is required, and the log gets the real reason. When the gateway's keys cannot
+  be fetched the answer is `unavailable`, which a caller may retry. A client sends
+  the context's token, so a service passes its caller's token on as it came.
+  ([`c4a5620`](https://github.com/RISHII7/pulse/commit/c4a5620))
+- **The tenant in the log line** of every call that has one, and nothing when it has
+  none.
+  ([`1cba19b`](https://github.com/RISHII7/pulse/commit/1cba19b))
+- **`HandlerOptions(log, tokens)` and `NewClient` use them**, in the order request
+  ID, authenticate, logging. A handler built with the kit cannot leave the check
+  out. `cmd/identity` asks for `config.JWKS` and builds a `Verifier` over
+  `authn.NewRemote`.
+  ([`5ac1f4b`](https://github.com/RISHII7/pulse/commit/5ac1f4b))
+- **A handler that runs out of time answers `deadline_exceeded`**, as ours, and not an
+  internal error, so a slow service down a chain becomes a 504 at the gateway.
+  ([`8e77682`](https://github.com/RISHII7/pulse/commit/8e77682))
+- **Tests**: a token for Acme reaches the handler with its tenant and subject, a
+  token for no tenant reaches it with none, no token and a token nobody trusts never
+  reach it, and the caller is never told why. A token passed through two services
+  arrives at the second with the tenant unchanged. Unfetchable keys are
+  `unavailable`. Verified with the gateway and identity running together: create,
+  add and list answer 201, 201 and 200, identity fetches the keys once, a direct call
+  with no token or a made-up token answers 401 with the same sentence, and the real
+  reason is in identity's log.
+  ([`e801a14`](https://github.com/RISHII7/pulse/commit/e801a14))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
