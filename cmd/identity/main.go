@@ -8,7 +8,6 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/RISHII7/pulse/gen/pulse/identity/v1/identityv1connect"
 	"github.com/RISHII7/pulse/internal/identity"
 	"github.com/RISHII7/pulse/internal/platform/authn"
 	"github.com/RISHII7/pulse/internal/platform/config"
@@ -45,9 +44,6 @@ func run() error {
 	srv.AddCheck("postgres", db.Ping)
 	store := identity.NewPostgresStore(db)
 	tokens := authn.NewVerifier(authn.NewRemote(cfg.JWKSURL, log))
-	orgs := identity.NewHandler(store)
-	srv.Handle(identityv1connect.NewOrganizationServiceHandler(orgs, rpc.HandlerOptions(log, tokens)))
-	members := identity.NewMemberHandler(store)
-	srv.Handle(identityv1connect.NewMemberServiceHandler(members, rpc.HandlerOptions(log, tokens)))
+	identity.Mount(srv, store, store, rpc.HandlerOptions(log, tokens))
 	return srv.Run(ctx, cfg.HTTPAddr, cfg.ShutdownTimeout)
 }
