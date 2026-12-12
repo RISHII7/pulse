@@ -583,4 +583,21 @@ Nothing uses it yet.
   clock and never sleeps.
   ([`7125bb3`](https://github.com/RISHII7/pulse/commit/7125bb3))
 
+###### Token settings: [#23](https://github.com/RISHII7/pulse/pull/23) (`feature/token-settings`)
+
+The two settings that internal tokens need, each asked for only by the services that
+use it.
+
+- **`TOKEN_SIGNING_KEY` and `JWKS_URL`**: `Config.SigningKey` is the gateway's
+  private key, 32 random bytes in base64, and has no default anywhere.
+  `Config.JWKSURL` is where the gateway publishes the public half, and defaults in
+  dev to `http://localhost:8080/.well-known/jwks.json`. `config.Signing` is the need
+  of the service that signs, and `config.JWKS` of every service that checks. In prod
+  each refuses to start without its setting and names it. A service that asks for
+  neither is asked for neither.
+  ([`603459e`](https://github.com/RISHII7/pulse/commit/603459e))
+- **Tests**: prod without `TOKEN_SIGNING_KEY` fails naming it for `Signing`, and prod
+  without `JWKS_URL` fails naming it for `JWKS`.
+  ([`cc0c1f5`](https://github.com/RISHII7/pulse/commit/cc0c1f5))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
