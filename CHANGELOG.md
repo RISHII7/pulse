@@ -329,7 +329,7 @@ services behind it.
   a repeated slug, a bad slug and readiness.
   ([`edf2804`](https://github.com/RISHII7/pulse/commit/edf2804))
 
-##### Tenants That Never Leak (`feature/tenants-that-never-leak`)
+##### Tenants That Never Leak: [#21](https://github.com/RISHII7/pulse/pull/21) (`feature/tenants-that-never-leak`)
 
 Customers' data kept apart by the database itself, not only by the code that
 asks for it. Identity moves from memory to its own Postgres database, gains
