@@ -1,8 +1,11 @@
 package tenant
 
 import (
+	"errors"
 	"testing"
 	"uuid"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func TestFrom(t *testing.T) {
@@ -15,5 +18,18 @@ func TestFrom(t *testing.T) {
 	}
 	if _, ok := From(With(t.Context(), uuid.Nil())); ok {
 		t.Fatal("the nil UUID counts as a tenant")
+	}
+}
+
+// Without a tenant, InTx gives up before it touches the database. The pool here is nil,
+// so if it tried, this test would panic.
+func TestInTxFailsClosed(t *testing.T) {
+	ran := false
+	err := InTx(t.Context(), nil, func(pgx.Tx) error {
+		ran = true
+		return nil
+	})
+	if !errors.Is(err, ErrNoTenant) || ran {
+		t.Fatalf("got %v, ran: %v, want ErrNoTenant and nothing run", err, ran)
 	}
 }
