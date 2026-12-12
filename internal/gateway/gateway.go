@@ -18,13 +18,18 @@ import (
 
 // API holds the public routes, and the clients they call.
 type API struct {
-	log  *slog.Logger
-	orgs identityv1connect.OrganizationServiceClient
+	log     *slog.Logger
+	orgs    identityv1connect.OrganizationServiceClient
+	members identityv1connect.MemberServiceClient
 }
 
-// New returns the API. It reaches identity through orgs.
-func New(log *slog.Logger, orgs identityv1connect.OrganizationServiceClient) *API {
-	return &API{log: log, orgs: orgs}
+// New returns the API. It reaches identity through orgs and members.
+func New(
+	log *slog.Logger,
+	orgs identityv1connect.OrganizationServiceClient,
+	members identityv1connect.MemberServiceClient,
+) *API {
+	return &API{log: log, orgs: orgs, members: members}
 }
 
 // Handler returns every public route, behind the request ID and the log line.
