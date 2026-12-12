@@ -1,0 +1,9 @@
+{
+  // SQL files here contain psql commands such as \connect that a formatter breaks,
+  // so they are never formatted automatically.
+  "[sql]": {
+    "editor.formatOnSave": false,
+    "editor.formatOnPaste": false,
+    "editor.formatOnType": false
+  }
+}

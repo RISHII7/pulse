@@ -41,5 +41,688 @@ and governance files. Code arrives with the first release, after the
   ([`7f2026d`](https://github.com/RISHII7/pulse/commit/7f2026d))
 - **CHANGELOG** (this file), in the Keep a Changelog format, with the rules for
   how it is maintained.
+  ([`553e181`](https://github.com/RISHII7/pulse/commit/553e181))
+
+#### Foundations epic: [#30](https://github.com/RISHII7/pulse/pull/30) (`epic/foundations`)
+
+The shared base every Pulse service is built on, and the first two services built
+on it: identity and the gateway. It is complete. It is made of nine features, three
+of them built from sub-features, each recorded below with its own pull request and
+commit links, and pull request 30 brings it into `develop`.
+
+##### Project scaffold: [#1](https://github.com/RISHII7/pulse/pull/1) (`feature/project-scaffold`)
+
+- **Go module** `github.com/RISHII7/pulse` targeting Go 1.27.4, with no
+  dependencies yet. Each change adds the dependencies it imports.
+  ([`dde565b`](https://github.com/RISHII7/pulse/commit/dde565b))
+- **`.gitignore`** covering build output, Go tooling files, secrets and keys,
+  local infrastructure state, logs and temporary files, editor and OS files, and
+  AI tool state. The `/logs/`, `/tmp/` and `/temp/` rules are anchored to the
+  repository root so they cannot hide the `internal/platform/logs` package.
+  ([`238b18f`](https://github.com/RISHII7/pulse/commit/238b18f))
+
+##### Config and logs: [#2](https://github.com/RISHII7/pulse/pull/2) (`feature/config-and-logs`)
+
+- **`internal/platform/config`**: `config.Load(service, defaultAddr, getenv)`
+  reads `PULSE_ENV`, `HTTP_ADDR`, `DATABASE_URL`, `LOG_LEVEL` and
+  `SHUTDOWN_TIMEOUT` once at startup. On a laptop every value has a default,
+  including a dev database URL that matches the docker-compose Postgres. In
+  `prod`, `DATABASE_URL` is required. An unknown `PULSE_ENV` is an error, never
+  a silent fallback to `dev`. All problems are reported together, each naming
+  its variable.
+  ([`704f2a4`](https://github.com/RISHII7/pulse/commit/704f2a4))
+- **Config tests**: a table-driven test covering laptop defaults, prod with and
+  without a database URL, an unknown environment, a bad log level and a bad
+  shutdown timeout.
+  ([`33889bb`](https://github.com/RISHII7/pulse/commit/33889bb))
+- **`internal/platform/logs`**: `logs.New(w, service, level)` returns a JSON
+  `slog` logger that puts the service name on every line and writes timestamps
+  in UTC with millisecond precision.
+  ([`41aed80`](https://github.com/RISHII7/pulse/commit/41aed80))
+
+##### A server that starts and stops well: [#3](https://github.com/RISHII7/pulse/pull/3) (`feature/http-server`)
+
+- **`internal/platform/server`**: the HTTP server every service runs.
+  `server.New(log)` answers `GET /healthz` (liveness, checks nothing else, on
+  purpose) and `GET /readyz` (readiness, runs every registered check under a 2
+  second limit and answers `503` naming what is down). `AddCheck` registers a
+  dependency, `Handle` adds a route with `net/http` patterns, and `ServeHTTP`
+  lets tests call the server without a network. A failing check's error is
+  logged and never sent to the caller.
+  ([`3e8b9c8`](https://github.com/RISHII7/pulse/commit/3e8b9c8))
+- **Health endpoint tests**: four table-driven cases checking exact status
+  codes and bodies, including that `/healthz` stays `200` while a check fails.
+  ([`b0b0b98`](https://github.com/RISHII7/pulse/commit/b0b0b98))
+- **`Server.Run(ctx, addr, grace)`**: listens first so a busy port fails at
+  once, sets `ReadHeaderTimeout` 5s, `ReadTimeout` 10s, `WriteTimeout` 30s and
+  `IdleTimeout` 2m, routes the server's own error log through the JSON logger,
+  and on cancel stops accepting connections and gives in-flight requests up to
+  `grace` to finish.
+  ([`4d3a93e`](https://github.com/RISHII7/pulse/commit/4d3a93e))
+- **Lifecycle test**: starts a real server on a free port, cancels it at once
+  and requires a clean stop. Passes under the race detector.
+  ([`2d4ac7c`](https://github.com/RISHII7/pulse/commit/2d4ac7c))
+
+##### Postgres, a database per service: [#4](https://github.com/RISHII7/pulse/pull/4) (`feature/postgres-per-service`)
+
+- **Local Postgres**: `docker-compose.yml` runs a pinned `postgres:18.7-alpine`
+  with a healthcheck on the real `identity` database, so
+  `docker compose up -d --wait` returns only when it is ready.
+  `deploy/postgres/init.sql` creates the `identity` database on first start.
+  One server on a laptop, and a database per service.
+  ([`a9bf17a`](https://github.com/RISHII7/pulse/commit/a9bf17a))
+- **`internal/platform/postgres`**: `postgres.Open(ctx, url, service)` returns a
+  `pgxpool` pool that has already proved Postgres answers. It sets `MaxConns` 8,
+  a 30 minute connection lifetime, a 5 minute idle time, a 3 second connect
+  timeout, `application_name` to the service name and `timezone` to UTC. Its
+  `Ping` plugs straight into `server.AddCheck`.
+  ([`0119525`](https://github.com/RISHII7/pulse/commit/0119525))
+- **Dependencies**: `github.com/jackc/pgx/v5` v5.13.0 and its indirect
+  requirements, added to `go.mod` and `go.sum`.
+  ([`0119525`](https://github.com/RISHII7/pulse/commit/0119525))
+- **Pool test**: asks a real Postgres for its database name, time zone and
+  application name. Skips with a clear message when no database is running.
+  ([`3c15928`](https://github.com/RISHII7/pulse/commit/3c15928))
+
+##### The identity service: [#5](https://github.com/RISHII7/pulse/pull/5) (`feature/identity-service`)
+
+- **`cmd/identity`**: the first Pulse service, for users, organizations and who
+  may do what. It listens on `:8081` and wires together config, the JSON logger,
+  signal handling (Ctrl+C and `SIGTERM`), the Postgres pool and the HTTP server,
+  with `/readyz` depending on the database. It has no business routes yet. Every
+  failure returns an error to `main`, which prints `identity: <reason>` and
+  exits with status 1, so deferred cleanup always runs. Verified against a real
+  Postgres: `/readyz` answers `503` while the database is down, `/healthz` stays
+  `200`, and `/readyz` recovers when the database returns.
+  ([`5988341`](https://github.com/RISHII7/pulse/commit/5988341))
+- **`api/identity.http`**: runnable REST Client requests for liveness and
+  readiness, with the base URL held in one variable. One file per service will
+  live in `api/`.
+  ([`ee5ad01`](https://github.com/RISHII7/pulse/commit/ee5ad01))
+
+##### Tests, and commit: [#6](https://github.com/RISHII7/pulse/pull/6) (`feature/developer-workflow`)
+
+- **`make up` and `make down`**: `up` runs `docker compose up -d --wait` and
+  returns when Postgres is healthy. `down` runs `docker compose down -v`, which
+  also wipes the local data, so the next `up` starts from an empty database.
+  ([`5c300d6`](https://github.com/RISHII7/pulse/commit/5c300d6))
+- **`make run-<service>`**: one pattern rule that builds `./cmd/<service>` into
+  `bin/<service>` and starts it. `make run-identity` works now, and future
+  services need no Makefile change.
+  ([`cf450b4`](https://github.com/RISHII7/pulse/commit/cf450b4))
+- **`make test` and `make test-race`**: `go test ./...`, and the same with the
+  race detector, which is the one to run before opening a pull request. Without
+  a database the Postgres test skips, so `make test` passes without Docker.
+  ([`7087349`](https://github.com/RISHII7/pulse/commit/7087349))
+
+##### Services That Talk: [#14](https://github.com/RISHII7/pulse/pull/14) (`feature/services-that-talk`)
+
+Services that call each other through checked contracts, with one public gateway
+in front of them. It is built from sub-features, each recorded below with its own
+pull requests.
+
+###### Protobuf contract: [#9](https://github.com/RISHII7/pulse/pull/9) (`feature/protobuf-contract`)
+
+The contract every service call is written against. Services describe what they
+offer in protobuf files, buf checks them, and Go code for both sides is
+generated from the same file.
+
+**Schema: [#7](https://github.com/RISHII7/pulse/pull/7) (`feature/protobuf-contract-schema`)**
+
+- **buf configuration** (`buf.yaml`, version 2): one module rooted at `proto/`,
+  lint with the `STANDARD` rules (versioned package, one request and one
+  response message per call, naming conventions) and breaking-change detection
+  in the `FILE` category.
+  ([`11e3400`](https://github.com/RISHII7/pulse/commit/11e3400))
+- **`OrganizationService`** in `proto/pulse/identity/v1/organizations.proto`
+  with `CreateOrganization` and `GetOrganization`. An `Organization` has an
+  `id`, a `name`, a `slug` and a `created_at` timestamp. Every call has its own
+  request and response message, so a response can grow new fields without
+  breaking callers. Validation rules are left to the handler. `buf lint` reports
+  no findings.
+  ([`974e201`](https://github.com/RISHII7/pulse/commit/974e201))
+
+**Code generation: [#8](https://github.com/RISHII7/pulse/pull/8) (`feature/protobuf-contract-codegen`)**
+
+- **`buf.gen.yaml`**: generates Go types with `protoc-gen-go` and the ConnectRPC
+  client and handler with `protoc-gen-connect-go`, into `gen/`. Managed mode
+  sets the Go package prefix to `github.com/RISHII7/pulse/gen`, so the contracts
+  carry no Go options. The `simple` option gives handlers the plain signature
+  `func(ctx, *Req) (*Res, error)`. `clean: true` keeps `gen/` exactly equal to
+  what the contracts produce.
+  ([`9420ebd`](https://github.com/RISHII7/pulse/commit/9420ebd))
+- **Generated code** for `OrganizationService`: the message types
+  (`organizations.pb.go`) and `OrganizationServiceClient`,
+  `OrganizationServiceHandler` and `UnimplementedOrganizationServiceHandler`
+  (`identityv1connect/organizations.connect.go`).
+  ([`bfaad79`](https://github.com/RISHII7/pulse/commit/bfaad79))
+- **Dependencies**: `connectrpc.com/connect` v1.21.1 and
+  `google.golang.org/protobuf` v1.36.12 in `go.mod`, with their checksums, and
+  `github.com/google/go-cmp` v0.7.0 in `go.sum`.
+  ([`bfaad79`](https://github.com/RISHII7/pulse/commit/bfaad79))
+- **`make proto`**: runs `buf lint`, then `buf generate`. Verified that running
+  it leaves the working tree unchanged, so the checked-in code is reproducible.
+  ([`e074d34`](https://github.com/RISHII7/pulse/commit/e074d34))
+
+###### Service kit: [#10](https://github.com/RISHII7/pulse/pull/10) (`feature/service-kit`)
+
+What every service puts around its calls to other services, in
+`internal/platform/rpc`.
+
+- **Request ID**: `X-Request-Id` carries one ID from the gateway through every
+  service a request touches. `WithRequestID` and `RequestID` move it through the
+  context, and `NewRequestID` makes a 26 character random one.
+  ([`207f5c6`](https://github.com/RISHII7/pulse/commit/207f5c6))
+- **Request ID and logging interceptors**: a call keeps the ID it arrived with,
+  or gets a new one. Every call a handler serves, and every failed call a client
+  makes, is logged with the procedure, the code, the time and the ID. A bug, a
+  dependency that is down and a deadline count as our failures. A caller's
+  mistake and a cancelled call do not. A caller never sees an internal error's
+  text, only `internal error`. The real error stays in the log.
+  ([`12a5d9a`](https://github.com/RISHII7/pulse/commit/12a5d9a))
+- **Panic recovery**: a panic in a handler becomes an internal error, and the
+  log gets the stack and the request ID.
+  ([`333d1fb`](https://github.com/RISHII7/pulse/commit/333d1fb))
+- **Deadline interceptor**: a call gets at most the time given. A caller with
+  less time left keeps its own deadline, and the handler sees it.
+  ([`5c4a52b`](https://github.com/RISHII7/pulse/commit/5c4a52b))
+- **HTTP/2 without TLS in the shared server**: `http.Server.Protocols` now allows
+  HTTP/1.1 and unencrypted HTTP/2 on one port, so calls between services can share
+  one connection.
+  ([`aa365b9`](https://github.com/RISHII7/pulse/commit/aa365b9))
+- **`HandlerOptions` and `NewClient`**: the two entry points a service uses.
+  Handlers get the request ID, the log line and panic recovery. Generated clients
+  carry the ID, log failures and give up after `DefaultTimeout` (2 seconds), over
+  one shared HTTP/2 connection.
+  ([`7db6909`](https://github.com/RISHII7/pulse/commit/7db6909))
+- **Tests** on a real h2c server: request IDs and deadlines reaching the handler,
+  a coded error, a plain error and a panic as the caller sees them and as the log
+  records them, and a call to a handler that never answers. They pass with the race
+  detector.
+  ([`1faf37b`](https://github.com/RISHII7/pulse/commit/1faf37b))
+
+###### Dependency config: [#11](https://github.com/RISHII7/pulse/pull/11) (`feature/dependency-config`)
+
+- **`config.Need`**: a service says what it needs in prod, as extra arguments to
+  `config.Load`: `config.Database` for its own Postgres database, and
+  `config.Identity` for the identity service. A service that asks for nothing is
+  asked for nothing. Existing calls still compile.
+  ([`2ecdf37`](https://github.com/RISHII7/pulse/commit/2ecdf37))
+- **`IDENTITY_URL`**, in `Config.IdentityURL`: where to reach the identity
+  service. It defaults to `http://localhost:8081` in dev, and in prod it is
+  required only for a service that needs `Identity`. `DATABASE_URL` is now
+  required in prod only for a service that needs `Database`, with the same
+  message as before.
+  ([`2ecdf37`](https://github.com/RISHII7/pulse/commit/2ecdf37))
+- **Identity asks for its database**: `config.Load("identity", ":8081", os.Getenv,
+  config.Database)`, so it still refuses to start in prod without `DATABASE_URL`.
+  ([`c50b177`](https://github.com/RISHII7/pulse/commit/c50b177))
+- **Tests**: the existing cases pass the `Database` need, and a new test checks
+  the gateway case: with no needs `Load` succeeds in prod, and with the `Identity`
+  need it fails naming `IDENTITY_URL`.
+  ([`812c777`](https://github.com/RISHII7/pulse/commit/812c777))
+
+###### Identity organizations: [#12](https://github.com/RISHII7/pulse/pull/12) (`feature/identity-organizations`)
+
+The identity service answers `OrganizationService` calls, in `internal/identity`.
+
+- **Domain**: `Organization` (a tenant: ID, name, slug, creation time), the errors
+  `ErrNotFound` and `ErrSlugTaken`, and the `Store` interface the handler depends
+  on. The handler does not know where organizations are kept.
+  ([`e2c6d61`](https://github.com/RISHII7/pulse/commit/e2c6d61))
+- **`MemoryStore`**: two maps behind a mutex. The slug check and the write happen
+  under one lock, so two requests for the same slug cannot both win. A restart
+  forgets everything, and a Postgres-backed store can replace it later by
+  implementing the same two methods.
+  ([`85a25ba`](https://github.com/RISHII7/pulse/commit/85a25ba))
+- **`Handler`**: implements `OrganizationService`. A name is trimmed and must be 1
+  to 100 characters. A slug must be 3 to 40 lowercase letters and digits in groups
+  joined by single dashes. IDs are UUIDv7 and times are UTC. A taken slug answers
+  `already_exists`, an unknown ID `not_found` and bad input `invalid_argument`,
+  with a message the caller can act on.
+  ([`3ca2962`](https://github.com/RISHII7/pulse/commit/3ca2962))
+- **Handler tests**: ten create cases (good, dashes, same slug again, blank name,
+  101 character name, too short, capitals, space, trailing dash, double dash) with
+  a UUIDv7 check on each ID, and three read cases (found, unknown ID, not a UUID).
+  ([`2020fa4`](https://github.com/RISHII7/pulse/commit/2020fa4))
+- **Wired into the service**: `cmd/identity` mounts the handler with
+  `rpc.HandlerOptions`, so it has a request ID, a log line per call and panic
+  recovery. Health checks, the Postgres pool and graceful shutdown are untouched.
+  Verified by running it against a real Postgres and calling it with curl: create,
+  read, a repeated slug, a bad slug and an unknown ID all answer with the right
+  code, and a request ID sent by the caller appears in the log.
+  ([`f2e4dab`](https://github.com/RISHII7/pulse/commit/f2e4dab))
+
+###### Gateway: [#13](https://github.com/RISHII7/pulse/pull/13) (`feature/gateway`)
+
+Pulse's only public door: REST and JSON on the outside, ConnectRPC to the
+services behind it.
+
+- **Public JSON and body decoding** in `internal/gateway`: `API` holds a logger
+  and the identity client, so a test can stand in for identity. The public
+  `organization` JSON is ours to keep stable, whatever the contract inside does.
+  A request body is one JSON object of at most 1 MiB, with no unknown fields and
+  nothing after it.
+  ([`02c394c`](https://github.com/RISHII7/pulse/commit/02c394c))
+- **Error mapping**: `invalid_argument` becomes 400, `not_found` 404,
+  `already_exists` 409, `unavailable` 503, `deadline_exceeded` 504, and anything
+  else 500. Every error has the same JSON body: `code`, `message` and
+  `request_id`. A 4xx carries the service's message. A 5xx carries only the status
+  text, so addresses and error text never reach the caller.
+  ([`37a8c6e`](https://github.com/RISHII7/pulse/commit/37a8c6e))
+- **Request ID and log line**: every request gets an ID of the gateway's own, sent
+  back in `X-Request-Id`, passed on to identity, and written in one `http` log
+  line with the method, path, status and time.
+  ([`f1a9b79`](https://github.com/RISHII7/pulse/commit/f1a9b79))
+- **Routes**: `POST /v1/organizations` answers 201 with a `Location` header, and
+  `GET /v1/organizations/{id}` answers 200. A body that cannot be decoded answers
+  400 without reaching identity.
+  ([`7b65aaf`](https://github.com/RISHII7/pulse/commit/7b65aaf))
+- **Tests**: eight status cases, which also check that nothing from the inside
+  leaks into the body, and four bad bodies that must answer 400 without calling
+  identity, with the request ID in the error body equal to the header.
+  ([`bc493a4`](https://github.com/RISHII7/pulse/commit/bc493a4))
+- **`cmd/gateway`**: listens on `:8080`, needs `IDENTITY_URL` in prod and no
+  database, and is built the same way as identity: config, JSON logs, signal
+  handling, the identity client with a 2 second timeout, and graceful shutdown.
+  `/readyz` does not check identity yet.
+  ([`bcd54aa`](https://github.com/RISHII7/pulse/commit/bcd54aa))
+- **`api/gateway.http`**: runnable requests for create, read back, an unknown ID,
+  a repeated slug, a bad slug and readiness.
+  ([`edf2804`](https://github.com/RISHII7/pulse/commit/edf2804))
+
+##### Tenants That Never Leak: [#21](https://github.com/RISHII7/pulse/pull/21) (`feature/tenants-that-never-leak`)
+
+Customers' data kept apart by the database itself, not only by the code that
+asks for it. Identity moves from memory to its own Postgres database, gains
+members as its first tenant table, and Row-Level Security makes one tenant's rows
+invisible to every other tenant, even when a query forgets to filter. It is built
+from sub-features, each recorded below with its own pull request and commit links.
+
+###### Database roles and migrations: [#15](https://github.com/RISHII7/pulse/pull/15) (`feature/database-roles-and-migrations`)
+
+The service and its schema changes get different database logins, and schema
+changes get a tool.
+
+- **Two roles for identity** in `deploy/postgres/init.sql`: `identity_owner` owns
+  the database and its tables and runs the migrations, and `identity_app` is the
+  login of the running service and owns nothing. Only `identity_app` may connect,
+  `PUBLIC` loses its default right to connect, and default privileges give
+  `identity_app` exactly `SELECT`, `INSERT`, `UPDATE` and `DELETE` on every table
+  the owner creates. A service that owns nothing cannot change its schema or
+  switch off row security.
+  ([`049ad0a`](https://github.com/RISHII7/pulse/commit/049ad0a))
+- **SQL is never formatted on save** in `.vscode/settings.json`. `init.sql` is a
+  `psql` script, and a SQL formatter joins its `\connect identity` line to the
+  statement after it, which silently removes every grant and makes the service
+  fail with `permission denied for table organizations` (SQLSTATE 42501). The
+  setting is tracked, so it holds on every machine.
+  ([`31e82c4`](https://github.com/RISHII7/pulse/commit/31e82c4))
+- **`MIGRATE_URL` and `config.Migrate`**: the database as the role that owns the
+  tables. A program that migrates asks for `Migrate` and then refuses to start in
+  prod without `MIGRATE_URL`. In dev both URLs have defaults, built from the
+  service name: `identity_app` for the service and `identity_owner` for the
+  migrations, each with its own name as the password. The old single superuser
+  default is gone.
+  ([`315c999`](https://github.com/RISHII7/pulse/commit/315c999))
+- **Test** that dev logs in as two different roles, so the service cannot
+  silently default to the owner and bypass row security later.
+  ([`c839d5e`](https://github.com/RISHII7/pulse/commit/c839d5e))
+- **`postgres.Migrate`**: applies the migrations a database has not seen, in
+  order, each in its own transaction, through a `goose` provider over an
+  `fs.FS`, and returns the names it applied together with the error. Adds
+  `github.com/pressly/goose/v3` v3.30.2 and its indirect dependencies, and moves
+  `golang.org/x/sync` and `golang.org/x/text` up one release.
+  ([`011863c`](https://github.com/RISHII7/pulse/commit/011863c))
+- **`internal/identity/migrations`**: the schema as numbered SQL files compiled
+  into the binary with `go:embed`, and the first one, `organizations` with a
+  `UNIQUE` slug, so the database enforces a taken slug.
+  ([`ae394fa`](https://github.com/RISHII7/pulse/commit/ae394fa))
+- **`cmd/migrate`**: `go run ./cmd/migrate identity` applies pending migrations
+  as the owner role and prints each one, or `identity is up to date`. An unknown
+  service is an error. Ctrl+C cancels a migration in progress. The service never
+  migrates itself.
+  ([`68c8986`](https://github.com/RISHII7/pulse/commit/68c8986))
+- **`make migrate` and `make psql-<service>`**: `psql` inside the Compose
+  Postgres as the service's app role, or as the owner with `as=owner`, with one
+  statement from `sql="..."`.
+  ([`ea27fe8`](https://github.com/RISHII7/pulse/commit/ea27fe8))
+
+###### Identity in Postgres: [#16](https://github.com/RISHII7/pulse/pull/16) (`feature/identity-postgres-store`)
+
+Organizations move from two maps in memory to identity's own database.
+
+- **`sqlc` configuration and the organization queries**: `sqlc.yaml` reads the
+  schema from the migrations folder, writes package `db` into
+  `internal/identity/db`, uses `pgx/v5`, and maps `uuid` to `uuid.UUID` and
+  `timestamptz` to `time.Time`. `CreateOrganization` and `GetOrganization` are
+  plain SQL in `queries/organizations.sql`. `make sqlc` regenerates the code.
+  ([`315b723`](https://github.com/RISHII7/pulse/commit/315b723))
+- **Generated database code** in `internal/identity/db`: `Queries` over a pool
+  or a transaction (`WithTx`), the `Organization` model and the two query
+  functions. Generated code is committed, so building needs no tool.
+  ([`72229f3`](https://github.com/RISHII7/pulse/commit/72229f3))
+- **`PostgresStore`**: a second implementation of `Store`. A taken slug is
+  Postgres's `unique_violation` (`23505`) and becomes `ErrSlugTaken`. No row
+  becomes `ErrNotFound`. Codes are matched, never messages, and the `UNIQUE`
+  constraint decides a race between two requests for one slug.
+  ([`3d25b5c`](https://github.com/RISHII7/pulse/commit/3d25b5c))
+- **`cmd/identity` uses it** on the pool it already opens. Organizations survive
+  a restart. On a fresh laptop the order is `make up`, `make migrate`,
+  `make run-identity`. Verified against a throwaway database: create, a repeated
+  slug answering `already_exists`, and a read after a restart.
+  ([`9ac6cf8`](https://github.com/RISHII7/pulse/commit/9ac6cf8))
+
+###### Tenant context: [#17](https://github.com/RISHII7/pulse/pull/17) (`feature/tenant-context`)
+
+How a tenant travels with a request, and a test that attacks any table that
+holds tenant data. No service uses it yet.
+
+- **Tenant in the context**: `tenant.With` and `tenant.From` carry the tenant on
+  the request instead of passing an ID through every function, and `ErrNoTenant`
+  is the error for asking without one. The nil UUID counts as no tenant. The
+  context key is unexported, so nothing else can overwrite it.
+  ([`8c17675`](https://github.com/RISHII7/pulse/commit/8c17675))
+- **`tenant.InTx`**: runs a function in a transaction that knows whose data it
+  works on. It sets `app.tenant_id` with `set_config(..., true)`, so the setting
+  is local and is gone when the transaction ends, and a pooled connection never
+  carries one tenant into the next request. With no tenant it returns
+  `ErrNoTenant` before it touches the database. The ID is a bound parameter.
+  ([`6eba11e`](https://github.com/RISHII7/pulse/commit/6eba11e))
+- **`tenanttest.NoLeak`**: a helper any service runs on every tenant table,
+  against a real Postgres. Tenant `a` tries to read, update and delete tenant
+  `b`'s row, three ways to find it, and must reach nothing. Writing a row into
+  `b`, by insert or by moving its own row, must fail with SQLSTATE `42501`. A
+  query with no tenant must fail, and each tenant must still read its own row.
+  ([`282e0be`](https://github.com/RISHII7/pulse/commit/282e0be))
+
+###### Identity members: [#18](https://github.com/RISHII7/pulse/pull/18) (`feature/identity-members`)
+
+Identity's first tenant table and its second service: the people in an
+organization.
+
+- **`MemberService` contract** in `members.proto`: `AddMember` and `ListMembers`,
+  and a `Member` with an ID, an email, a role and a creation time. It does not
+  carry its tenant. `organization_id` is the tenant as the caller typed it, and
+  a signed token replaces it later. `buf lint` is clean.
+  ([`0e51c65`](https://github.com/RISHII7/pulse/commit/0e51c65))
+- **Generated code** for the messages and for the Connect client and handler. The
+  organization code is unchanged.
+  ([`87f8132`](https://github.com/RISHII7/pulse/commit/87f8132))
+- **`members` table** (migration `00002`): `id` from `uuidv7()`, `tenant_id`
+  with a foreign key to `organizations` that cascades on delete, `email`, `role`
+  and `created_at`. `UNIQUE (tenant_id, email)` lets one email belong to two
+  organizations and never twice to one.
+  ([`a7b9e44`](https://github.com/RISHII7/pulse/commit/a7b9e44))
+- **Member queries** `AddMember` (`RETURNING *`) and `ListMembers` (filtered by
+  `tenant_id`, oldest first), and the regenerated `db` package with the `Member`
+  model.
+  ([`027eae7`](https://github.com/RISHII7/pulse/commit/027eae7))
+- **`Member`, `MemberStore` and `MemberHandler`**: the tenant is never a store
+  parameter, it comes from the context. The organization ID must be a UUID, the
+  email is parsed with `net/mail`, a display name is refused and the address is
+  lower-cased. The role is `owner`, `admin` or `member`.
+  ([`a14fc9c`](https://github.com/RISHII7/pulse/commit/a14fc9c))
+- **`ErrMemberExists` is `already_exists`**, so a repeated email is a conflict and
+  not an internal error.
+  ([`1fa2092`](https://github.com/RISHII7/pulse/commit/1fa2092))
+- **Members in `PostgresStore`**: `AddMember` and `ListMembers` read the tenant
+  from the context, run in `tenant.InTx` on a transaction bound with `WithTx`,
+  and map Postgres's codes: `23505` to `ErrMemberExists` and `23503` to
+  `ErrNotFound`. A tenant with no members gets an empty list.
+  ([`4027082`](https://github.com/RISHII7/pulse/commit/4027082))
+- **`pgtest.Open`**: a test database that is migrated as the owner and used as
+  the app role, the way the running service uses it. It skips with a clear
+  message when there is no Postgres.
+  ([`0364a4e`](https://github.com/RISHII7/pulse/commit/0364a4e))
+- **`TestMemberStore`**: Ada in two organizations, a repeated email, list scoping
+  and `ErrNoTenant` without a tenant, against a real Postgres. Its organizations
+  are removed when it ends, so the database is left as it was found.
+  ([`e2355ed`](https://github.com/RISHII7/pulse/commit/e2355ed))
+- **`cmd/identity` serves `MemberService`** beside `OrganizationService`, from one
+  `PostgresStore`, with the same request ID, log line and panic recovery. Verified
+  against a throwaway database with `curl`: a lower-cased member, a repeated
+  email answering `already_exists`, a bad role and a display name answering
+  `invalid_argument`, an unknown organization answering `not_found`, and a list
+  that holds only its own tenant's member.
+  ([`f7e0593`](https://github.com/RISHII7/pulse/commit/f7e0593))
+
+###### Gateway members: [#19](https://github.com/RISHII7/pulse/pull/19) (`feature/gateway-members`)
+
+The public door learns about members.
+
+- **The API reaches the member service**: `API` holds a `MemberServiceClient` and
+  `gateway.New(log, orgs, members)` takes it. `cmd/gateway` builds it with
+  `rpc.NewClient` for the same `IDENTITY_URL`, so it carries the request ID, logs
+  failures and gives up after 2 seconds. No behaviour changes.
+  ([`7646910`](https://github.com/RISHII7/pulse/commit/7646910))
+- **Member routes**: `POST /v1/organizations/{org}/members` answers 201 and
+  `GET /v1/organizations/{org}/members` answers 200 with `{"members": [...]}`,
+  oldest first and never `null`. The public `member` JSON has `id`, `email`, `role`
+  and `created_at`. The strict body decoder and the error mapping are shared with
+  organizations, so a repeated email is 409, an unknown organization 404 and a bad
+  body 400, and nothing from the inside reaches the caller. The organization comes
+  from the URL for now, and the code says so. Verified with identity and the
+  gateway running on a throwaway database.
+  ([`81a662a`](https://github.com/RISHII7/pulse/commit/81a662a))
+- **`api/gateway.http`**: a second organization, Ada joining Acme, Hank joining
+  Globex, and a list of each organization's members.
+  ([`0b6ee41`](https://github.com/RISHII7/pulse/commit/0b6ee41))
+
+###### Row-level security: [#20](https://github.com/RISHII7/pulse/pull/20) (`feature/row-level-security`)
+
+The second wall: the database refuses a query that crosses tenants, even when the
+code forgets to filter.
+
+- **Row-level security on `members`** (migration `00003`): `ENABLE` and `FORCE ROW
+  LEVEL SECURITY`, and one policy, `tenant_isolation`, comparing every row's
+  `tenant_id` with the `app.tenant_id` that `tenant.InTx` sets for the
+  transaction. `USING` decides which rows a statement sees, updates or deletes,
+  and `WITH CHECK` decides which rows it may write, so another tenant's row cannot
+  be inserted and a row cannot be moved to another tenant. Both fail with SQLSTATE
+  `42501`. `FORCE` applies the policy to the table's owner too. The setting is read
+  without `missing_ok`, so a query that never said whose data it wants fails
+  instead of returning all the rows or none. Verified on a throwaway database as
+  `identity_app`: before the migration a query without a `WHERE` returned Acme's
+  and Globex's members, and after it that query fails, Acme sees only Ada, and
+  Acme inserting a member for Globex is refused.
+  ([`f87c007`](https://github.com/RISHII7/pulse/commit/f87c007))
+- **`TestMembersDoNotLeak`**: runs `tenanttest.NoLeak` on `members` as the role the
+  service uses. Acme tries to read, update and delete Globex's member, three ways
+  to find it, and reaches nothing. Inserting a member for Globex and moving its own
+  member to Globex are refused by Postgres. A query with no tenant fails, and each
+  tenant still reads its own member. `TestMemberStore` remains the same wall,
+  tested through the store. Both pass with the race detector.
+  ([`5a21cdc`](https://github.com/RISHII7/pulse/commit/5a21cdc))
+
+##### Tenant Context Everywhere: [#29](https://github.com/RISHII7/pulse/pull/29) (`feature/tenant-context-everywhere`)
+
+The tenant is decided once, at the front door, and proved to every service with a
+token it can check for itself. The gateway signs a short-lived token for each
+request, the services verify it, the tenant comes out of the token and not out of
+the request, and a service that forgets to ask for a token is caught by a test. It
+is built from sub-features, each recorded below with its own pull request and
+commit links.
+
+###### Internal tokens: [#22](https://github.com/RISHII7/pulse/pull/22) (`feature/internal-tokens`)
+
+`internal/platform/authn`: how one service proves to another who is calling.
+Nothing uses it yet.
+
+- **`Claims` and their context**: the tenant (the nil UUID when a call has none),
+  the subject and the permissions. The verified claims and the signed token
+  travel as two separate context values with their own unexported keys, so code
+  can tell a verified caller from none and a service can pass the token on.
+  ([`a7c0009`](https://github.com/RISHII7/pulse/commit/a7c0009))
+- **Signing keys and the published key set**: Ed25519 keys, `ParseKey` from 32
+  random bytes in base64, key IDs from a fingerprint of the public key, and the
+  JWKS document (RFC 8037) at `/.well-known/jwks.json`, written by `ServeHTTP`
+  and read back by `readKeys`, which keeps only well formed Ed25519 keys and
+  refuses a document with none.
+  ([`d3ac437`](https://github.com/RISHII7/pulse/commit/d3ac437))
+- **`Signer` and `Verifier`**: EdDSA tokens with the issuer `pulse-gateway`, the
+  audience `pulse-services`, a 60 second life and 5 seconds of clock leeway. The
+  verifier accepts only EdDSA, so a token cannot choose its own algorithm. Adds
+  `github.com/golang-jwt/jwt/v5` v5.4.0.
+  ([`fd06f0a`](https://github.com/RISHII7/pulse/commit/fd06f0a))
+- **Forgery tests**: an edited payload, an expired token, a key of an attacker's
+  own, their key under ours, another audience or issuer, no expiry, HMAC with our
+  public key as the secret, `none`, and garbage. Each must fail with its own
+  specific error.
+  ([`609b8d7`](https://github.com/RISHII7/pulse/commit/609b8d7))
+- **JWKS round trip**: what the gateway publishes is what a service reads.
+  ([`d5fa0e8`](https://github.com/RISHII7/pulse/commit/d5fa0e8))
+- **`Remote`**: the gateway's keys as a service sees them. Fetched over HTTP and
+  cached, fetched again only for an unknown key ID and at most once in 10 seconds,
+  so a flood of made-up keys costs a fixed amount. A lock lets a hundred requests
+  at a fresh service cause one fetch, and the fetch survives its first caller
+  giving up. A fetch failure is `ErrNoKeys`, our failure and not the caller's.
+  Keys already held keep working when the gateway is down.
+  ([`83d30f1`](https://github.com/RISHII7/pulse/commit/83d30f1))
+- **`Remote` test**: a hundred concurrent verifications cost one fetch, a new key
+  costs one more after the window, 150 made-up keys over three windows cost three,
+  and a gateway that is gone is `ErrNoKeys` for new keys only. The test owns the
+  clock and never sleeps.
+  ([`7125bb3`](https://github.com/RISHII7/pulse/commit/7125bb3))
+
+###### Token settings: [#23](https://github.com/RISHII7/pulse/pull/23) (`feature/token-settings`)
+
+The two settings that internal tokens need, each asked for only by the services that
+use it.
+
+- **`TOKEN_SIGNING_KEY` and `JWKS_URL`**: `Config.SigningKey` is the gateway's
+  private key, 32 random bytes in base64, and has no default anywhere.
+  `Config.JWKSURL` is where the gateway publishes the public half, and defaults in
+  dev to `http://localhost:8080/.well-known/jwks.json`. `config.Signing` is the need
+  of the service that signs, and `config.JWKS` of every service that checks. In prod
+  each refuses to start without its setting and names it. A service that asks for
+  neither is asked for neither.
+  ([`603459e`](https://github.com/RISHII7/pulse/commit/603459e))
+- **Tests**: prod without `TOKEN_SIGNING_KEY` fails naming it for `Signing`, and prod
+  without `JWKS_URL` fails naming it for `JWKS`.
+  ([`cc0c1f5`](https://github.com/RISHII7/pulse/commit/cc0c1f5))
+
+###### Gateway signs tokens: [#24](https://github.com/RISHII7/pulse/pull/24) (`feature/gateway-signs-tokens`)
+
+The gateway becomes the one place that decides who is calling.
+
+- **Signing key, `Signer` and the published key set**: `cmd/gateway` asks for
+  `config.Signing` and reads `TOKEN_SIGNING_KEY` with `authn.ParseKey`, and in dev
+  makes itself a new key at every start so a laptop needs no secret. It serves
+  `GET /.well-known/jwks.json`. `API` holds the signer, and the constructor is now
+  `New(log, tokens, orgs, members)`.
+  ([`9f5116c`](https://github.com/RISHII7/pulse/commit/9f5116c))
+- **`identify`**: every public route runs behind it. It takes the tenant from the
+  `{org}` in the path, which must be a UUID or the answer is 400 and identity is
+  not called, signs a token for it with the subject `anonymous`, and puts the token
+  in the request's context. A route with no organization, such as creating one, gets
+  a token for no tenant. The tenant is still the URL's, which sessions will replace,
+  and the code says so. What changes is that it is decided once, here.
+  ([`085b43e`](https://github.com/RISHII7/pulse/commit/085b43e))
+- **`TestIdentify`**: the token identity receives verifies with the gateway's own
+  keys and names the tenant in the URL. A tenant smuggled in the body is refused
+  with 400 before identity is called, and so is a path that is not a UUID. Run on its
+  own, the gateway answers the key set with one Ed25519 key, answers 405 to a POST
+  there, and answers 400 to a bad organization.
+  ([`94c4d0e`](https://github.com/RISHII7/pulse/commit/94c4d0e))
+
+###### RPC token checks: [#25](https://github.com/RISHII7/pulse/pull/25) (`feature/rpc-token-checks`)
+
+The kit checks tokens, and services stop having to remember to.
+
+- **`authenticate` and `bearer`**: a server lets a call in only with a valid
+  `Authorization: Bearer` token, and puts the verified claims, the signed token and
+  the tenant into the context. The caller is told one sentence, a valid internal
+  token is required, and the log gets the real reason. When the gateway's keys cannot
+  be fetched the answer is `unavailable`, which a caller may retry. A client sends
+  the context's token, so a service passes its caller's token on as it came.
+  ([`c4a5620`](https://github.com/RISHII7/pulse/commit/c4a5620))
+- **The tenant in the log line** of every call that has one, and nothing when it has
+  none.
+  ([`1cba19b`](https://github.com/RISHII7/pulse/commit/1cba19b))
+- **`HandlerOptions(log, tokens)` and `NewClient` use them**, in the order request
+  ID, authenticate, logging. A handler built with the kit cannot leave the check
+  out. `cmd/identity` asks for `config.JWKS` and builds a `Verifier` over
+  `authn.NewRemote`.
+  ([`5ac1f4b`](https://github.com/RISHII7/pulse/commit/5ac1f4b))
+- **A handler that runs out of time answers `deadline_exceeded`**, as ours, and not an
+  internal error, so a slow service down a chain becomes a 504 at the gateway.
+  ([`8e77682`](https://github.com/RISHII7/pulse/commit/8e77682))
+- **Tests**: a token for Acme reaches the handler with its tenant and subject, a
+  token for no tenant reaches it with none, no token and a token nobody trusts never
+  reach it, and the caller is never told why. A token passed through two services
+  arrives at the second with the tenant unchanged. Unfetchable keys are
+  `unavailable`. Verified with the gateway and identity running together: create,
+  add and list answer 201, 201 and 200, identity fetches the keys once, a direct call
+  with no token or a made-up token answers 401 with the same sentence, and the real
+  reason is in identity's log.
+  ([`e801a14`](https://github.com/RISHII7/pulse/commit/e801a14))
+
+###### Tenant from the token: [#26](https://github.com/RISHII7/pulse/pull/26) (`feature/tenant-from-token`)
+
+The tenant leaves the request: the contract has nowhere for a caller to say whose
+data it wants.
+
+- **Identity works for the token's tenant**: the member handler no longer parses
+  `organization_id` or sets the tenant, and uses the one `authenticate` put in the
+  context. A valid token with no tenant is `permission_denied` with `this call needs
+  a tenant`, not `unauthenticated` (no token) and not `internal` (our failure).
+  `TestMembersNeedATenant` runs on a store with no database, so a call that went as
+  far as the database would panic.
+  ([`f64fee9`](https://github.com/RISHII7/pulse/commit/f64fee9))
+- **The gateway stops sending the tenant** in the request. The member routes send
+  the email and the role, or nothing, and their status codes and JSON are unchanged.
+  ([`69ab081`](https://github.com/RISHII7/pulse/commit/69ab081))
+- **`buf` breaking rules go from `FILE` to `WIRE_JSON`**: the check guards what can go
+  wrong in production, an old caller's message meeting a new service, since the
+  compiler already catches a removed field in a repository that builds all its
+  callers together.
+  ([`af65a76`](https://github.com/RISHII7/pulse/commit/af65a76))
+- **`organization_id` is removed from `AddMemberRequest` and `ListMembersRequest`**
+  with `reserved` for the number and the name, so neither can be reused and an old
+  caller's field is ignored. `buf lint` is clean, and `buf breaking` reports nothing
+  with the new rules and reports exactly the two deleted fields with the old ones.
+  ([`4ad9257`](https://github.com/RISHII7/pulse/commit/4ad9257))
+- **Regenerated `members.pb.go`**, the only generated file that changes.
+  Verified with the gateway and identity running together: two tenants each see only
+  their own member, and a body that names another tenant answers 400.
+  ([`762f893`](https://github.com/RISHII7/pulse/commit/762f893))
+
+###### Every call needs a token: [#27](https://github.com/RISHII7/pulse/pull/27) (`feature/every-call-needs-a-token`)
+
+A test that makes a forgotten token check impossible to merge.
+
+- **`rpctest.RequireToken`**: walks the protobuf registry for every call of a
+  proto package, posts an empty body to each with no token, and requires 401. It
+  needs no list, because the contract is the list. A package with no calls fails, a
+  handler that panics is reported as having run without a token, and a call meant to
+  be open is listed by path and then required to really be open.
+  ([`140587a`](https://github.com/RISHII7/pulse/commit/140587a))
+- **`identity.Mount`**: one function that mounts every service of identity's
+  contract behind one set of handler options. `cmd/identity` calls it, and no longer
+  knows which services identity offers.
+  ([`540591a`](https://github.com/RISHII7/pulse/commit/540591a))
+- **`TestEveryCallNeedsAToken`**: runs `RequireToken` over `Mount` with nil stores,
+  so a call that is let in cannot go unnoticed or do harm. Broken on purpose in an
+  edit that was not committed, with the options left off the member service, it
+  failed for both of its calls: `AddMember` answered 400 without a token and
+  `ListMembers` panicked.
+  ([`b5d91d9`](https://github.com/RISHII7/pulse/commit/b5d91d9))
+
+###### The pulse command: [#28](https://github.com/RISHII7/pulse/pull/28) (`feature/pulse-token-command`)
+
+A tool for the people who run Pulse.
+
+- **`pulse token -tenant <organization id> [-sub <who>]`** signs an internal token
+  and prints it, and nothing else, so a service can be called by hand with `curl`.
+  It reads `TOKEN_SIGNING_KEY`, the gateway's own setting, and uses `authn`, so
+  its tokens have the gateway's key ID, issuer, audience and 60 second life. The
+  subject defaults to `operator`, to tell a call made by hand from one that came
+  through the gateway as `anonymous`, and a token with no tenant is what the
+  gateway signs for creating an organization. A bad tenant or key is one line on
+  standard error and exit status 1. Verified with the gateway and identity
+  running: a token for Acme lists its member, a token for a tenant with nobody
+  lists none, and a token with no tenant answers `permission_denied`.
+  ([`201cb5c`](https://github.com/RISHII7/pulse/commit/201cb5c))
 
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
