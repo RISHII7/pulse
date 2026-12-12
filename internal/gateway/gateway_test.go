@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	identityv1 "github.com/RISHII7/pulse/gen/pulse/identity/v1"
+	"github.com/RISHII7/pulse/internal/platform/authn"
 )
 
 // fakeOrgs stands in for identity. Every call answers with err, or with one organization.
@@ -70,7 +71,7 @@ func TestStatuses(t *testing.T) {
 			method, path, _ := strings.Cut(tt.route, " ")
 			req := httptest.NewRequest(method, path, strings.NewReader(`{"name":"Acme Inc","slug":"acme"}`))
 			rec := httptest.NewRecorder()
-			New(slog.New(slog.DiscardHandler), &fakeOrgs{err: tt.err}, nil).Handler().ServeHTTP(rec, req)
+			New(quiet, signer, &fakeOrgs{err: tt.err}, nil).Handler().ServeHTTP(rec, req)
 			body := rec.Body.String()
 			if rec.Code != tt.status || !strings.Contains(body, tt.want) {
 				t.Fatalf("got %d %s, want %d with %s", rec.Code, body, tt.status, tt.want)
@@ -88,7 +89,7 @@ func TestBadBody(t *testing.T) {
 		orgs := &fakeOrgs{}
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest("POST", "/v1/organizations", strings.NewReader(body))
-		New(slog.New(slog.DiscardHandler), orgs, nil).Handler().ServeHTTP(rec, req)
+		New(quiet, signer, orgs, nil).Handler().ServeHTTP(rec, req)
 		var p problem
 		if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
 			t.Fatal(err)
@@ -101,3 +102,9 @@ func TestBadBody(t *testing.T) {
 		}
 	}
 }
+
+// A logger that says nothing, and the key these tests' gateway signs with.
+var (
+	quiet  = slog.New(slog.DiscardHandler)
+	signer = authn.NewSigner(authn.NewKey())
+)

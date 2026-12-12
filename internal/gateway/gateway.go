@@ -14,11 +14,13 @@ import (
 
 	identityv1 "github.com/RISHII7/pulse/gen/pulse/identity/v1"
 	"github.com/RISHII7/pulse/gen/pulse/identity/v1/identityv1connect"
+	"github.com/RISHII7/pulse/internal/platform/authn"
 )
 
 // API holds the public routes, and the clients they call.
 type API struct {
 	log     *slog.Logger
+	tokens  *authn.Signer
 	orgs    identityv1connect.OrganizationServiceClient
 	members identityv1connect.MemberServiceClient
 }
@@ -26,10 +28,11 @@ type API struct {
 // New returns the API. It reaches identity through orgs and members.
 func New(
 	log *slog.Logger,
+	tokens *authn.Signer,
 	orgs identityv1connect.OrganizationServiceClient,
 	members identityv1connect.MemberServiceClient,
 ) *API {
-	return &API{log: log, orgs: orgs, members: members}
+	return &API{log: log, tokens: tokens, orgs: orgs, members: members}
 }
 
 // Handler returns every public route, behind the request ID and the log line.
