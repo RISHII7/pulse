@@ -38,10 +38,10 @@ func New(
 // Handler returns every public route, behind the request ID and the log line.
 func (a *API) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/organizations", a.createOrganization)
-	mux.HandleFunc("GET /v1/organizations/{id}", a.getOrganization)
-	mux.HandleFunc("POST /v1/organizations/{org}/members", a.addMember)
-	mux.HandleFunc("GET /v1/organizations/{org}/members", a.listMembers)
+	mux.HandleFunc("POST /v1/organizations", a.identify(a.createOrganization))
+	mux.HandleFunc("GET /v1/organizations/{id}", a.identify(a.getOrganization))
+	mux.HandleFunc("POST /v1/organizations/{org}/members", a.identify(a.addMember))
+	mux.HandleFunc("GET /v1/organizations/{org}/members", a.identify(a.listMembers))
 	return a.observe(mux)
 }
 
