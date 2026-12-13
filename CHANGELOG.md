@@ -733,7 +733,7 @@ accounts, sessions, passwords, and the cookie the gateway trusts. It starts from
 `develop`, which already holds the Foundations epic. Each feature below is recorded
 with its own pull request and commit links.
 
-##### Sign-up and Sessions (`feature/sign-up-and-sessions`)
+##### Sign-up and Sessions: [#38](https://github.com/RISHII7/pulse/pull/38) (`feature/sign-up-and-sessions`)
 
 A person can create an account, prove their email address, log in, stay logged in
 with a cookie, log out and reset a forgotten password. The gateway decides the
