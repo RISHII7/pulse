@@ -998,4 +998,35 @@ The words the rest of the feature is written in, and nothing that uses them yet.
   edits that a reviewer sees together.
   ([`73bb8c6`](https://github.com/RISHII7/pulse/commit/73bb8c6))
 
+###### Roles and invitations schema: [#40](https://github.com/RISHII7/pulse/pull/40) (`feature/roles-and-invitations-schema`)
+
+The two tables the feature stands on, and nothing that uses them yet.
+
+- **`roles`** (migration `00007_roles.sql`): the roles an organization makes beyond
+  `owner`, `admin` and `member`, which are code and not rows. `id` (UUIDv7),
+  `tenant_id`, `name`, `permissions text[]` and `created_at`. A name is unique within
+  an organization, so two organizations can each have a `team-lead`. A second unique
+  constraint on `(tenant_id, id)` lets other tables point at a role and its tenant
+  together. The table is behind the same `tenant_isolation` row policy as `members`,
+  forced, so an unset tenant is an error. `members.role` stops being `NOT NULL` and
+  `members` gains a nullable `role_id`. A member has a built-in role by name or one of
+  the organization's own by ID, never both and never neither
+  (`members_one_role`), and the foreign key is the pair `(tenant_id, role_id)`, so no
+  member can hold another organization's role. Existing rows already have a role and
+  no `role_id`, so there is no backfill. The migration steps out of
+  `FORCE ROW LEVEL SECURITY` for the moment Postgres validates the existing rows as
+  the table's owner, and forces it again before it ends, in the migration's one
+  transaction. Its Down section drops the constraints, the column and the table.
+  ([`3eef6fd`](https://github.com/RISHII7/pulse/commit/3eef6fd))
+- **`invitations`** (`00008_invitations.sql`): a seat waiting for one address. It keeps
+  the SHA-256 of the token in the emailed link and never the token, and accepting
+  deletes the row, so a link works once. One invitation per address in an
+  organization (`UNIQUE (tenant_id, email)`), so inviting again replaces the link.
+  `invited_by` references `users` and cascades. The role is written like a member's,
+  with the same one-of check and the same composite foreign key, so a role that a
+  pending invitation still has cannot be deleted. The table is behind the tenant row
+  policy. Both migrations were applied, taken down and applied again on a scratch
+  database with no error.
+  ([`d8309df`](https://github.com/RISHII7/pulse/commit/d8309df))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
