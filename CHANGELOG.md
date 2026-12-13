@@ -961,4 +961,41 @@ feature becomes something a browser can use.
   password and an unknown email answered alike, and a password reset.
   ([`9a23d94`](https://github.com/RISHII7/pulse/commit/9a23d94))
 
+##### Teams, Roles and Permissions (`feature/teams-roles-and-permissions`)
+
+A team is more than a list of members. Every call now says in its own contract who
+may make it, one place in the server kit enforces that, and a person gets what their
+role allows: no more and no less. Nobody is added to a team, they are invited and they
+accept. An organization can make roles of its own, nobody can hand out a role that
+can do more than their own, and the last owner stays. It is built from sub-features,
+each recorded below with its own pull request and commit links.
+
+###### Permission catalog: [#39](https://github.com/RISHII7/pulse/pull/39) (`feature/permission-catalog`)
+
+The words the rest of the feature is written in, and nothing that uses them yet.
+
+- **`proto/pulse/authz/v1/options.proto`** and its generated code: two options on an
+  RPC. `(pulse.authz.v1.requires) = "members:invite"` names the permission a caller's
+  token must carry, and `(pulse.authz.v1.open) = true` marks a call that asks for none
+  on purpose, such as sign-up and login. The rule sits in the contract, next to the
+  call it protects, so the server kit can enforce it in one place, a test can walk
+  every RPC and check it against every role, and a reviewer reads the rule in the same
+  diff as the call. The options live in their own package because every service will
+  use them, with field numbers 50001 and 50002, in the range protobuf keeps for
+  extensions private to one organization.
+  ([`c38a076`](https://github.com/RISHII7/pulse/commit/c38a076))
+- **`internal/platform/authz`**: the ten permissions as constants (`members:read`,
+  `members:invite`, `members:remove`, `roles:manage`, `monitors:read`,
+  `monitors:write`, `billing:read`, `billing:manage`, `apikeys:manage`, `audit:read`),
+  with `All` and `Known`. The three built-in roles are code and not rows: `owner` has
+  all ten, `admin` all but `billing:manage`, and `member` has `members:read`,
+  `monitors:read` and `monitors:write`. A new service's permission therefore reaches
+  every owner with the deploy and needs no migration. `BuiltIn` returns a copy, so a
+  caller cannot change a role through the slice they were handed. `Covers` reports
+  whether one set of permissions includes another, and `RuleOf` reads the rule an RPC
+  declares, reporting false for an RPC that declares none or both. A test holds the
+  whole permission-by-role table written out by hand, so changing a role takes two
+  edits that a reviewer sees together.
+  ([`73bb8c6`](https://github.com/RISHII7/pulse/commit/73bb8c6))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
