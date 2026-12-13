@@ -1270,4 +1270,31 @@ The identity service learns both ways in, besides a password.
   enforcement that logs everyone out but the owners, and what an owner may type.
   ([`288b229`](https://github.com/RISHII7/pulse/commit/288b229))
 
+###### Second factor and single sign-on in the gateway: [#49](https://github.com/RISHII7/pulse/pull/49) (`feature/two-factor-and-sso-gateway`)
+
+The door a browser knocks on learns both ways in.
+
+- **A login in two steps** (`internal/gateway/auth.go`): when a password is right and the
+  account has a second factor, `POST /v1/login` answers `202` with
+  `{"second_factor": "totp", "pending_token": "..."}` and no cookie. `POST /v1/login/code`
+  takes the token and a code and sets the session cookie only when the code is right.
+  `POST /v1/two-factor` and `/confirm` turn two-factor on, for somebody logged in.
+  ([`fdf038c`](https://github.com/RISHII7/pulse/commit/fdf038c))
+- **Single sign-on** (`sso.go`, `gateway.go`, `cmd/gateway`): `GET`, `PUT` and `DELETE`
+  `/v1/sso` for an organization's connection, which never show the client secret.
+  `GET /v1/sso/{slug}/start` sends the browser to the provider and sets the `pulse_sso`
+  state cookie (`HttpOnly`, `SameSite=Lax`, `Secure` in production, path `/v1/sso/`, ten
+  minutes). `GET /v1/sso/callback` refuses with `403`, without asking identity, a browser
+  that has no cookie, another login's cookie or no state, and otherwise sets the session
+  cookie, clears the state cookie and moves on with `303` so that the code does not stay
+  in the address bar. Two small pages stand in for a frontend: the one where a login
+  begins and the one where it ends. `New` takes the `SSOServiceClient`.
+  Tests: `TestLoginInTwoSteps` and `TestSSOState`.
+  ([`c9e4ec1`](https://github.com/RISHII7/pulse/commit/c9e4ec1))
+- **`api/sso-login.sh`**: plays a browser through single sign-on with curl, and stops one
+  step before the callback, to do it by hand or to see it refused.
+  ([`2aa2ccc`](https://github.com/RISHII7/pulse/commit/2aa2ccc))
+- **`api/gateway.http`**: now tells the story of a second factor and of single sign-on.
+  ([`ddd2e2a`](https://github.com/RISHII7/pulse/commit/ddd2e2a))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
