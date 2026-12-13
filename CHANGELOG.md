@@ -1127,4 +1127,174 @@ do exactly what their role allows, and the contract of every call says who may m
 - **`api/gateway.http`** rewritten for the new routes.
   ([`899ce59`](https://github.com/RISHII7/pulse/commit/899ce59))
 
+##### Two-Factor and Single Sign-On: [#50](https://github.com/RISHII7/pulse/pull/50) (`feature/two-factor-and-single-sign-on`)
+
+A password is no longer the only way in. A person can turn on a second factor, a code
+from an authenticator app that changes every thirty seconds, with recovery codes for
+the day the phone is gone. An organization can connect its own identity provider over
+OpenID Connect, so its people log in with the account they already have at work, and it
+can require that provider, so a password no longer opens the organization. It is built
+from sub-features, each recorded below with its own pull request and commit links.
+
+###### Second factor and single sign-on schema: [#45](https://github.com/RISHII7/pulse/pull/45) (`feature/second-factor-and-sso-schema`)
+
+The storage the feature stands on, and nothing that uses it yet.
+
+- **`sso:manage`** (`internal/platform/authz`): an eleventh permission, "connect an
+  identity provider, and require it". The `owner` has it, and the built-in `admin` is
+  now every permission except `billing:manage` and `sso:manage`, because whoever holds
+  it decides how everybody else logs in. A custom role can hold it only if the person
+  making the role does. The table of who may do what, written out by hand in the test,
+  gains its row.
+  ([`11df320`](https://github.com/RISHII7/pulse/commit/11df320))
+- **`totp_secrets` and `recovery_codes`** (migration `00009_two_factor.sql`): one secret
+  per user, kept for the user and not for an organization, so it has no `tenant_id`
+  and no row policy. `confirmed_at` stays null until a first code from the person's app
+  has been seen, so a secret that was never finished does not count and cannot lock
+  anybody out. `last_step` is the last accepted thirty-second step, and a code is only
+  accepted for a later one, so it works once. Recovery codes keep only their SHA-256 and
+  are deleted when used. The secret is stored as it is, and the migration says so. Its
+  Down section drops both tables, and the Up, Down and Up again were run on an empty
+  database with no error.
+  ([`a4b1a06`](https://github.com/RISHII7/pulse/commit/a4b1a06))
+- **`sso_connections` and `sso_identities`** (`00010_sso.sql`): one connection per
+  organization with the provider's issuer, the client id and secret, the role a person
+  gets at their first login (a built-in role by name or one of the organization's own
+  by ID, never both and never neither, with the same composite foreign key as a member's
+  role), and `enforced`. An identity is a provider's own stable subject for a person,
+  unique within an organization, so a person is recognised by that and not by an
+  address. Both tables are behind the tenant row policy. The client secret is stored as
+  it is, and the migration says so. Applied, taken down and applied again with no error.
+  ([`95f75f6`](https://github.com/RISHII7/pulse/commit/95f75f6))
+- **Queries and generated code** (`two_factor.sql`, `sso.sql`): `StartTOTP` replaces a
+  secret that was never confirmed and leaves a confirmed one, `UseTOTPStep` is one
+  `UPDATE ... WHERE last_step < $2` so two requests with the same code cannot both win,
+  recovery codes are inserted as an array and deleted by hash, and the connection is
+  read with its default role's permissions joined from `roles`. `CreateSSOUser` makes a
+  verified user with an empty password hash, which matches nothing, and
+  `EndMemberSessions` ends every session in an organization except its owners'.
+  `sqlc diff` is clean.
+  ([`77a75af`](https://github.com/RISHII7/pulse/commit/77a75af))
+- **Tenant test**: `sso_connections` and `sso_identities` join the table that
+  `TestTenantTablesDoNotLeak` attacks eight ways each as the application's own role:
+  read by ID, by tenant and by scanning everything, update, delete, insert for another
+  tenant, move a row to another tenant, and no tenant at all.
+  ([`1c235c7`](https://github.com/RISHII7/pulse/commit/1c235c7))
+
+###### Second factor and single sign-on stores: [#46](https://github.com/RISHII7/pulse/pull/46) (`feature/second-factor-and-sso-stores`)
+
+The code that reads and writes those tables, and the places that had to know about them.
+Nothing calls it yet.
+
+- **A stash for a few minutes** (`internal/identity/stash.go`): `Put`, `Get`, `Take` and
+  `Drop` over Redis, holding a login that is waiting for its code, or a browser that is
+  away at an identity provider. `Take` is `GETDEL`, so what it returns it returns once.
+  A value is keyed by the SHA-256 of the token somebody holds for it, and by its kind,
+  so a copy of Redis is as useless as a copy of the sessions table.
+  ([`36eb38f`](https://github.com/RISHII7/pulse/commit/36eb38f))
+- **The second factor** (`two_factor_store.go`): `User`, `StartTOTP` (replaces a secret
+  that was never confirmed, and is `ErrTwoFactorOn` for one that was), `TOTP`,
+  `UseTOTPStep` and `UseRecoveryCode` (each one statement, so a code works once),
+  and `ConfirmTOTP`, which uses the step, confirms the secret and stores the recovery
+  codes in one transaction.
+  ([`97bd475`](https://github.com/RISHII7/pulse/commit/97bd475))
+- **Single sign-on** (`sso_store.go`): `SetSSO` (enforcing it ends the sessions of
+  everyone who is not an owner, in the same transaction), `SSO`, `RemoveSSO`, `SSOOf`
+  (an organization without a connection and one that does not exist look the same),
+  `PasswordAllowed` (an owner keeps a password, so a provider that is down cannot lock
+  an organization out) and `SSOLogin`, which finds or creates the user, ties the
+  provider's subject and adds the membership in one transaction. An address that has an
+  account elsewhere is `ErrAccountExists`, not a takeover.
+  ([`4643d66`](https://github.com/RISHII7/pulse/commit/4643d66))
+- **Invitations** (`auth_store.go`): accepting an invitation as a new user is refused with
+  `ErrSSORequired` in an organization that requires single sign-on, because it would
+  create a password that does not open it.
+  ([`1974094`](https://github.com/RISHII7/pulse/commit/1974094))
+- **Statuses** (`handler.go`): `ErrTwoFactorOn` and `ErrAccountExists` are 409,
+  `ErrNoUser` and `ErrNoSSO` are 404, `ErrNoSecret` is 412, `ErrSSORequired` is 403, and
+  `ErrBadCode` and `ErrNotStashed` are 401.
+  ([`34f760c`](https://github.com/RISHII7/pulse/commit/34f760c))
+
+###### A development identity provider: [#47](https://github.com/RISHII7/pulse/pull/47) (`feature/dex-identity-provider`)
+
+Single sign-on needs a provider to sign in with. Dex plays a customer's, on this
+laptop.
+
+- **Its configuration** (`deploy/dex/config.yaml`): a pretend company, Acme, at
+  `http://localhost:5556/dex`, with its state in memory and no approval screen. Pulse is
+  a client of it with the ID `pulse`, a development secret and one allowed redirect, the
+  gateway's callback. Two people work there, `grace@acme.test` and `ada@acme.test`,
+  with a fixed user ID each, which is the subject Pulse will know them by.
+  ([`9a923e3`](https://github.com/RISHII7/pulse/commit/9a923e3))
+- **A `dex` service** (`docker-compose.yml`): the image `dexidp/dex:v2.46.1`, pinned,
+  with the configuration mounted read-only, port 5556 published, and a health check on
+  its own `/dex/healthz`.
+  ([`6885383`](https://github.com/RISHII7/pulse/commit/6885383))
+
+###### Second factor and single sign-on in the identity service: [#48](https://github.com/RISHII7/pulse/pull/48) (`feature/two-factor-and-sso-identity`)
+
+The identity service learns both ways in, besides a password.
+
+- **`pulse totp <secret>`** (`cmd/pulse`): prints the six digits an authenticator app would
+  show right now, so a second factor can be tried from a terminal. It brings
+  `github.com/pquerna/otp` into `go.mod`.
+  ([`d2b73e6`](https://github.com/RISHII7/pulse/commit/d2b73e6))
+- **The service** (`auth.proto`, `sso.proto`, `two_factor.go`, `sso.go`, `auth.go`): five
+  new calls on `AuthService`, all open to a caller with no permission, and a new
+  `SSOService` that requires `sso:manage`.
+    - **A second factor.** `EnrollTOTP` makes a secret and the `otpauth://` address for a QR
+      code, and `ConfirmTOTP` turns it on with a first code and returns ten recovery codes,
+      once. A code is right for the step it was made for and one step either side, and
+      only the first time. A `LogIn` with the right password and two-factor on answers
+      with a pending token, good for five minutes, and `FinishLogIn` turns it into a
+      session with six digits or a recovery code. Guesses at a code are counted on the
+      same limits as guesses at a password, and the organization is asked again whether it
+      still takes passwords.
+    - **Single sign-on.** `StartSSO` sends a browser to the organization's provider with a
+      state, a nonce and a PKCE challenge. `FinishSSO` spends the state, trades the code
+      for an ID token, verifies it, and only then reads the email, which the provider must
+      have verified. What a provider says goes to the log, and a caller hears "isn't
+      answering" or "doesn't check out".
+    - **The connection.** `GetConnection` never returns the client secret. `SetConnection`
+      refuses an issuer that is not `https` (except `localhost` in development), a role the
+      caller cannot give, and an address where nothing speaks OpenID Connect.
+      `RemoveConnection` makes passwords work again.
+    - **Wiring and dependencies.** `NewAuthHandler` takes a stash, `Mount` takes the SSO
+      handler, and `go.mod` gains `go-oidc`, `oauth2` and `go-jose`.
+  ([`67e2f4b`](https://github.com/RISHII7/pulse/commit/67e2f4b))
+- **Tests of the second factor**: the steps a code is right for, the whole life of a second
+  factor from secret to last recovery code, and the counting of guesses.
+  ([`217f41d`](https://github.com/RISHII7/pulse/commit/217f41d))
+- **Tests of single sign-on**, against a provider that lives in the test: seven ID tokens
+  that must each be refused, a first login and an account that follows its subject,
+  enforcement that logs everyone out but the owners, and what an owner may type.
+  ([`288b229`](https://github.com/RISHII7/pulse/commit/288b229))
+
+###### Second factor and single sign-on in the gateway: [#49](https://github.com/RISHII7/pulse/pull/49) (`feature/two-factor-and-sso-gateway`)
+
+The door a browser knocks on learns both ways in.
+
+- **A login in two steps** (`internal/gateway/auth.go`): when a password is right and the
+  account has a second factor, `POST /v1/login` answers `202` with
+  `{"second_factor": "totp", "pending_token": "..."}` and no cookie. `POST /v1/login/code`
+  takes the token and a code and sets the session cookie only when the code is right.
+  `POST /v1/two-factor` and `/confirm` turn two-factor on, for somebody logged in.
+  ([`fdf038c`](https://github.com/RISHII7/pulse/commit/fdf038c))
+- **Single sign-on** (`sso.go`, `gateway.go`, `cmd/gateway`): `GET`, `PUT` and `DELETE`
+  `/v1/sso` for an organization's connection, which never show the client secret.
+  `GET /v1/sso/{slug}/start` sends the browser to the provider and sets the `pulse_sso`
+  state cookie (`HttpOnly`, `SameSite=Lax`, `Secure` in production, path `/v1/sso/`, ten
+  minutes). `GET /v1/sso/callback` refuses with `403`, without asking identity, a browser
+  that has no cookie, another login's cookie or no state, and otherwise sets the session
+  cookie, clears the state cookie and moves on with `303` so that the code does not stay
+  in the address bar. Two small pages stand in for a frontend: the one where a login
+  begins and the one where it ends. `New` takes the `SSOServiceClient`.
+  Tests: `TestLoginInTwoSteps` and `TestSSOState`.
+  ([`c9e4ec1`](https://github.com/RISHII7/pulse/commit/c9e4ec1))
+- **`api/sso-login.sh`**: plays a browser through single sign-on with curl, and stops one
+  step before the callback, to do it by hand or to see it refused.
+  ([`2aa2ccc`](https://github.com/RISHII7/pulse/commit/2aa2ccc))
+- **`api/gateway.http`**: now tells the story of a second factor and of single sign-on.
+  ([`ddd2e2a`](https://github.com/RISHII7/pulse/commit/ddd2e2a))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
