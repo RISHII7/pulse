@@ -858,4 +858,21 @@ it yet.
   client closed, six attempts all go through. No key is left behind.
   ([`5d1608f`](https://github.com/RISHII7/pulse/commit/5d1608f))
 
+###### Email sending: [#35](https://github.com/RISHII7/pulse/pull/35) (`feature/email-sending`)
+
+Identity can send a message with a link in it. Nothing calls it yet.
+
+- **`Mailer`, `SMTPMailer` and two messages** (`internal/identity/mail.go`): `Mailer`
+  is a one-method interface, so a notification service can take sending over later
+  and only this file changes. `SMTPMailer` dials with the caller's context and puts
+  its deadline on the connection, so a slow mail server cannot hold a request longer
+  than the request's own time, and sends one UTF-8 HTML message through
+  `net/smtp`, wrapping every failure as `mail: ...`. On a laptop it talks to Mailpit.
+  It has no authentication and no TLS, so a real provider needs those added, or
+  another `Mailer`, before prod can send. `verifyEmail` ("Welcome to Pulse") and
+  `resetEmail` ("Reset your password") take the link and return the HTML. They say
+  the confirmation link works once for 24 hours and the reset link once for one
+  hour, the lifetimes the tokens are given.
+  ([`787deea`](https://github.com/RISHII7/pulse/commit/787deea))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
