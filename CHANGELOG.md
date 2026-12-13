@@ -1127,4 +1127,58 @@ do exactly what their role allows, and the contract of every call says who may m
 - **`api/gateway.http`** rewritten for the new routes.
   ([`899ce59`](https://github.com/RISHII7/pulse/commit/899ce59))
 
+##### Two-Factor and Single Sign-On (`feature/two-factor-and-single-sign-on`)
+
+A password is no longer the only way in. A person can turn on a second factor, a code
+from an authenticator app that changes every thirty seconds, with recovery codes for
+the day the phone is gone. An organization can connect its own identity provider over
+OpenID Connect, so its people log in with the account they already have at work, and it
+can require that provider, so a password no longer opens the organization. It is built
+from sub-features, each recorded below with its own pull request and commit links.
+
+###### Second factor and single sign-on schema: [#45](https://github.com/RISHII7/pulse/pull/45) (`feature/second-factor-and-sso-schema`)
+
+The storage the feature stands on, and nothing that uses it yet.
+
+- **`sso:manage`** (`internal/platform/authz`): an eleventh permission, "connect an
+  identity provider, and require it". The `owner` has it, and the built-in `admin` is
+  now every permission except `billing:manage` and `sso:manage`, because whoever holds
+  it decides how everybody else logs in. A custom role can hold it only if the person
+  making the role does. The table of who may do what, written out by hand in the test,
+  gains its row.
+  ([`11df320`](https://github.com/RISHII7/pulse/commit/11df320))
+- **`totp_secrets` and `recovery_codes`** (migration `00009_two_factor.sql`): one secret
+  per user, kept for the user and not for an organization, so it has no `tenant_id`
+  and no row policy. `confirmed_at` stays null until a first code from the person's app
+  has been seen, so a secret that was never finished does not count and cannot lock
+  anybody out. `last_step` is the last accepted thirty-second step, and a code is only
+  accepted for a later one, so it works once. Recovery codes keep only their SHA-256 and
+  are deleted when used. The secret is stored as it is, and the migration says so. Its
+  Down section drops both tables, and the Up, Down and Up again were run on an empty
+  database with no error.
+  ([`a4b1a06`](https://github.com/RISHII7/pulse/commit/a4b1a06))
+- **`sso_connections` and `sso_identities`** (`00010_sso.sql`): one connection per
+  organization with the provider's issuer, the client id and secret, the role a person
+  gets at their first login (a built-in role by name or one of the organization's own
+  by ID, never both and never neither, with the same composite foreign key as a member's
+  role), and `enforced`. An identity is a provider's own stable subject for a person,
+  unique within an organization, so a person is recognised by that and not by an
+  address. Both tables are behind the tenant row policy. The client secret is stored as
+  it is, and the migration says so. Applied, taken down and applied again with no error.
+  ([`95f75f6`](https://github.com/RISHII7/pulse/commit/95f75f6))
+- **Queries and generated code** (`two_factor.sql`, `sso.sql`): `StartTOTP` replaces a
+  secret that was never confirmed and leaves a confirmed one, `UseTOTPStep` is one
+  `UPDATE ... WHERE last_step < $2` so two requests with the same code cannot both win,
+  recovery codes are inserted as an array and deleted by hash, and the connection is
+  read with its default role's permissions joined from `roles`. `CreateSSOUser` makes a
+  verified user with an empty password hash, which matches nothing, and
+  `EndMemberSessions` ends every session in an organization except its owners'.
+  `sqlc diff` is clean.
+  ([`77a75af`](https://github.com/RISHII7/pulse/commit/77a75af))
+- **Tenant test**: `sso_connections` and `sso_identities` join the table that
+  `TestTenantTablesDoNotLeak` attacks eight ways each as the application's own role:
+  read by ID, by tenant and by scanning everything, update, delete, insert for another
+  tenant, move a row to another tenant, and no tenant at all.
+  ([`1c235c7`](https://github.com/RISHII7/pulse/commit/1c235c7))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
