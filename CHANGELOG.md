@@ -875,4 +875,56 @@ Identity can send a message with a link in it. Nothing calls it yet.
   hour, the lifetimes the tokens are given.
   ([`787deea`](https://github.com/RISHII7/pulse/commit/787deea))
 
+###### Sign-up and login in identity: [#36](https://github.com/RISHII7/pulse/pull/36) (`feature/identity-sign-up-and-login`)
+
+Identity can say who a person is. It serves a new contract, `AuthService`, on top of
+everything the earlier sub-features added.
+
+- **The contract** (`proto/pulse/identity/v1/auth.proto`): `SignUp`, `LogIn`, `LogOut`,
+  `LookupSession`, `VerifyEmail`, `RequestPasswordReset` and `ResetPassword`, and a
+  `Session` message that carries the token once, when the session is made. A login
+  names its organization by slug and carries the client's address, because failed
+  logins are counted against both. The gateway is the only caller. `buf lint` and
+  `buf breaking` are clean.
+  ([`42bb0ff`](https://github.com/RISHII7/pulse/commit/42bb0ff))
+- **Storage** (`auth_store.go`): `SignUp` writes the user, the organization and the
+  owner membership in one transaction, running as the tenant it creates because
+  `members` is behind the row policy, and tells a taken email from a taken slug by the
+  constraint's name. `MemberOf` answers an unknown organization and a non-member the
+  same way. `Session` ignores an expired session. `VerifyEmail` and `ResetPassword`
+  each use up their link and make their change in one transaction. A reset also ends
+  every session of the user and marks the address verified, because the link came out
+  of their inbox.
+  ([`7520213`](https://github.com/RISHII7/pulse/commit/7520213))
+- **Shared validation and error codes** (`handler.go`): `validOrganization` is used by
+  `CreateOrganization` and by sign-up, so both refuse the same names with the same
+  words. `ErrEmailTaken` is `already_exists`. A session that is gone and a link that
+  is used, expired or never ours are both `not_found`.
+  ([`77ff998`](https://github.com/RISHII7/pulse/commit/77ff998))
+- **`AuthHandler`, the generated code and the wiring**: sign-up needs an email that
+  parses as a bare address (stored in lower case), a password of 12 to 128 characters
+  and a valid organization, sends a verification email whose link works once for 24
+  hours, and logs the new user in. Login gives one answer to every failure, "wrong
+  email, password or organization", verifies a decoy hash for unknown emails so they
+  take as long, refuses anything longer than a real email or password before it is
+  counted or hashed, counts each attempt first and answers `resource_exhausted` with a
+  `Retry-After` when there are too many, forgives the email's count on success,
+  rehashes a password made with older parameters, and starts a session of seven days.
+  A reset request is answered at once and the same for every email, and the work of
+  finding the user and sending the message happens afterwards, so its timing says
+  nothing. The reset link works once for one hour and leads to
+  `PUBLIC_URL/reset-password`. Tokens are random (130 bits) and only their SHA-256 is
+  kept. `Mount` takes the handler and serves `AuthService` behind the same token
+  check, and `TestEveryCallNeedsAToken` now covers eleven calls. `cmd/identity` asks
+  for the Redis and Mail needs, and builds a hasher that allows four hashes at once,
+  256 MiB at most. The generated code and the mount are one commit because the token
+  test fails for any generated call that nothing serves.
+  ([`f59dc51`](https://github.com/RISHII7/pulse/commit/f59dc51))
+- **Tests**, on the real Postgres with a cheap hasher, a limiter that never waits and
+  an outbox for mail: all-or-nothing sign-up, six login cases that all fail the same
+  way, rehash on login, sessions (a hash that is useless as a token, expiry, logout
+  twice), a verification link that works once, and a reset that works once, is
+  answered the same for an unknown address, and ends the old sessions.
+  ([`22de6e5`](https://github.com/RISHII7/pulse/commit/22de6e5))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
