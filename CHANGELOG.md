@@ -777,4 +777,30 @@ calls those queries yet.
   converts the generated row straight into it. `sqlc diff` is clean.
   ([`22756ce`](https://github.com/RISHII7/pulse/commit/22756ce))
 
+###### Passwords, with argon2id: [#32](https://github.com/RISHII7/pulse/pull/32) (`feature/argon2id-passwords`)
+
+A password becomes something we may store, in one small package.
+
+- **`internal/identity/password`**: `Hasher` with `Hash`, `Verify` and
+  `NeedsRehash`. Hashes are argon2id with a new 16-byte salt each time and a 32-byte
+  key, written in the standard encoded form
+  `$argon2id$v=19$m=65536,t=3,p=4$salt$key`. The cost and salt live in the string, so
+  `Verify` uses the parameters the hash was made with, compares in constant time,
+  and a later rise in cost breaks no old hash. `NeedsRehash` lets a login upgrade a
+  hash made with other parameters. Anything that is not one of our hashes, such as
+  another algorithm, zero passes or a bad salt, is `ErrMalformed`, so a corrupt row
+  is not mistaken for a wrong password. `Default` is the second set RFC 9106
+  recommends: 64 MiB, 3 passes, 4 threads.
+  To keep memory bounded, a hasher holds one slot per hash allowed to run. A caller
+  takes a slot before hashing, and one whose context ends while it waits gives up
+  without taking the memory, so the cost is at most `atOnce` times 64 MiB however
+  many people log in. Adds `golang.org/x/crypto` and, indirectly, `golang.org/x/sys`.
+  ([`1497532`](https://github.com/RISHII7/pulse/commit/1497532))
+- **Tests and a benchmark**: the encoded prefix, a fresh salt for the same password,
+  seven `Verify` cases (right, wrong, empty, tampered key, and three strings that
+  are not our hashes), an old hash that still verifies and asks to be rehashed, and
+  a full hasher that makes a caller give up when its time runs out. One hash with
+  the shipped parameters takes about 30 ms on the development machine.
+  ([`0a139c3`](https://github.com/RISHII7/pulse/commit/0a139c3))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
