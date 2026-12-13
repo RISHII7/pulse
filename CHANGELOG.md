@@ -1231,4 +1231,43 @@ laptop.
   its own `/dex/healthz`.
   ([`6885383`](https://github.com/RISHII7/pulse/commit/6885383))
 
+###### Second factor and single sign-on in the identity service: [#48](https://github.com/RISHII7/pulse/pull/48) (`feature/two-factor-and-sso-identity`)
+
+The identity service learns both ways in, besides a password.
+
+- **`pulse totp <secret>`** (`cmd/pulse`): prints the six digits an authenticator app would
+  show right now, so a second factor can be tried from a terminal. It brings
+  `github.com/pquerna/otp` into `go.mod`.
+  ([`d2b73e6`](https://github.com/RISHII7/pulse/commit/d2b73e6))
+- **The service** (`auth.proto`, `sso.proto`, `two_factor.go`, `sso.go`, `auth.go`): five
+  new calls on `AuthService`, all open to a caller with no permission, and a new
+  `SSOService` that requires `sso:manage`.
+    - **A second factor.** `EnrollTOTP` makes a secret and the `otpauth://` address for a QR
+      code, and `ConfirmTOTP` turns it on with a first code and returns ten recovery codes,
+      once. A code is right for the step it was made for and one step either side, and
+      only the first time. A `LogIn` with the right password and two-factor on answers
+      with a pending token, good for five minutes, and `FinishLogIn` turns it into a
+      session with six digits or a recovery code. Guesses at a code are counted on the
+      same limits as guesses at a password, and the organization is asked again whether it
+      still takes passwords.
+    - **Single sign-on.** `StartSSO` sends a browser to the organization's provider with a
+      state, a nonce and a PKCE challenge. `FinishSSO` spends the state, trades the code
+      for an ID token, verifies it, and only then reads the email, which the provider must
+      have verified. What a provider says goes to the log, and a caller hears "isn't
+      answering" or "doesn't check out".
+    - **The connection.** `GetConnection` never returns the client secret. `SetConnection`
+      refuses an issuer that is not `https` (except `localhost` in development), a role the
+      caller cannot give, and an address where nothing speaks OpenID Connect.
+      `RemoveConnection` makes passwords work again.
+    - **Wiring and dependencies.** `NewAuthHandler` takes a stash, `Mount` takes the SSO
+      handler, and `go.mod` gains `go-oidc`, `oauth2` and `go-jose`.
+  ([`67e2f4b`](https://github.com/RISHII7/pulse/commit/67e2f4b))
+- **Tests of the second factor**: the steps a code is right for, the whole life of a second
+  factor from secret to last recovery code, and the counting of guesses.
+  ([`217f41d`](https://github.com/RISHII7/pulse/commit/217f41d))
+- **Tests of single sign-on**, against a provider that lives in the test: seven ID tokens
+  that must each be refused, a first login and an account that follows its subject,
+  enforcement that logs everyone out but the owners, and what an owner may type.
+  ([`288b229`](https://github.com/RISHII7/pulse/commit/288b229))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
