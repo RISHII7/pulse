@@ -1215,4 +1215,20 @@ Nothing calls it yet.
   `ErrBadCode` and `ErrNotStashed` are 401.
   ([`34f760c`](https://github.com/RISHII7/pulse/commit/34f760c))
 
+###### A development identity provider: [#47](https://github.com/RISHII7/pulse/pull/47) (`feature/dex-identity-provider`)
+
+Single sign-on needs a provider to sign in with. Dex plays a customer's, on this
+laptop.
+
+- **Its configuration** (`deploy/dex/config.yaml`): a pretend company, Acme, at
+  `http://localhost:5556/dex`, with its state in memory and no approval screen. Pulse is
+  a client of it with the ID `pulse`, a development secret and one allowed redirect, the
+  gateway's callback. Two people work there, `grace@acme.test` and `ada@acme.test`,
+  with a fixed user ID each, which is the subject Pulse will know them by.
+  ([`9a923e3`](https://github.com/RISHII7/pulse/commit/9a923e3))
+- **A `dex` service** (`docker-compose.yml`): the image `dexidp/dex:v2.46.1`, pinned,
+  with the configuration mounted read-only, port 5556 published, and a health check on
+  its own `/dex/healthz`.
+  ([`6885383`](https://github.com/RISHII7/pulse/commit/6885383))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
