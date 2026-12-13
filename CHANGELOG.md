@@ -834,4 +834,28 @@ yet.
   Both images are pinned to exact tags.
   ([`c2174a8`](https://github.com/RISHII7/pulse/commit/c2174a8))
 
+###### Login throttle: [#34](https://github.com/RISHII7/pulse/pull/34) (`feature/login-throttle`)
+
+Wrong guesses are counted where every copy of identity can see them. Nothing calls
+it yet.
+
+- **`Throttle`** (`internal/identity/throttle.go`): `Attempt(ctx, email, address)`
+  counts one attempt against the email and against the address and returns how long
+  to wait, or zero. `Forgive(ctx, email)` forgets an email's attempts after a good
+  login. The limits are 5 per account and 20 per address in a 15 minute window. The
+  address limit is higher because an office can share one address, and it catches a
+  guesser rotating through accounts. A count is one `MULTI/EXEC` of `INCR`,
+  `EXPIRE NX` and `PTTL`, so no attempt slips in between, and the window starts at
+  the first attempt and is never extended: nobody is locked out longer than 15
+  minutes from the first guess. Only a success forgives, and only the email's count.
+  When Redis is down the throttle is off and says so in the log, because each guess
+  still costs a full hash and a Redis outage should not become a login outage. A
+  known trade-off: anybody can lock a known address out for up to 15 minutes.
+  ([`8283324`](https://github.com/RISHII7/pulse/commit/8283324))
+- **Tests** against the real Compose Redis: five attempts are allowed and the sixth
+  waits about the whole window, another address does not give the account more
+  guesses, `Forgive` resets it, and the 21st attempt from one address waits. With the
+  client closed, six attempts all go through. No key is left behind.
+  ([`5d1608f`](https://github.com/RISHII7/pulse/commit/5d1608f))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
