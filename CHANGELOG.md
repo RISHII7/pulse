@@ -1029,4 +1029,38 @@ The two tables the feature stands on, and nothing that uses them yet.
   database with no error.
   ([`d8309df`](https://github.com/RISHII7/pulse/commit/d8309df))
 
+###### Permission checks: [#41](https://github.com/RISHII7/pulse/pull/41) (`feature/permission-checks`)
+
+The tools that enforce and test a permission, built ahead of the rules they enforce.
+
+- **A permission matrix** (`rpctest.Matrix`): calls every RPC of a proto package once
+  as `owner`, `admin`, `member` and as somebody with no permissions, and fails unless
+  each is refused exactly when the contract asks for a permission the caller lacks.
+  It walks the protobuf registry, so it needs no list and a new RPC is in the test the
+  day it exists. A call counts as refused only when it answers 403 and the message
+  names the permission the contract asked for. An RPC whose contract declares no rule,
+  or both, or a permission Pulse does not have, fails by name. When everything passes
+  it logs the table of who may do what. `RequireToken` was refactored onto the same
+  helpers (`methods`, `procedure`, `post`) with no change in what it does.
+  ([`8706977`](https://github.com/RISHII7/pulse/commit/8706977))
+- **`serveMux`** (`internal/platform/rpc`): a test helper that mounts any handlers
+  behind the kit's real handler options on a real h2c server, and returns everything
+  the kit logged. `serve` is now a wrapper over it.
+  ([`bc4013a`](https://github.com/RISHII7/pulse/commit/bc4013a))
+- **The `authorize` interceptor** (`internal/platform/rpc/authorize.go`): the one place
+  in Pulse where a permission is checked. It reads the rule an RPC declares with
+  `authz.RuleOf`. A contract with no rule, or both, is refused for everybody, even a
+  caller with every permission, and logged as `rpc has no rule`. An open RPC runs, and
+  so does a call whose verified token carries the permission. Any other call is
+  `permission_denied` with the message `this needs the permission ...`, and the log
+  line `rpc denied` has the procedure, the missing permission, the subject, the tenant
+  and the request ID. It is not installed yet: enforcing a rule an RPC has not
+  declared would refuse that RPC, so a later sub-feature turns it on with the
+  contracts.
+  ([`60e579f`](https://github.com/RISHII7/pulse/commit/60e579f))
+- **`pulse token -can`** (`cmd/pulse`): `-can members:read,members:invite` puts
+  permissions in a hand-signed token. Without the flag the token carries none, as
+  before, and the flag is not checked against Pulse's list.
+  ([`f1eec0a`](https://github.com/RISHII7/pulse/commit/f1eec0a))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
