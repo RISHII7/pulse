@@ -1181,4 +1181,38 @@ The storage the feature stands on, and nothing that uses it yet.
   tenant, move a row to another tenant, and no tenant at all.
   ([`1c235c7`](https://github.com/RISHII7/pulse/commit/1c235c7))
 
+###### Second factor and single sign-on stores: [#46](https://github.com/RISHII7/pulse/pull/46) (`feature/second-factor-and-sso-stores`)
+
+The code that reads and writes those tables, and the places that had to know about them.
+Nothing calls it yet.
+
+- **A stash for a few minutes** (`internal/identity/stash.go`): `Put`, `Get`, `Take` and
+  `Drop` over Redis, holding a login that is waiting for its code, or a browser that is
+  away at an identity provider. `Take` is `GETDEL`, so what it returns it returns once.
+  A value is keyed by the SHA-256 of the token somebody holds for it, and by its kind,
+  so a copy of Redis is as useless as a copy of the sessions table.
+  ([`36eb38f`](https://github.com/RISHII7/pulse/commit/36eb38f))
+- **The second factor** (`two_factor_store.go`): `User`, `StartTOTP` (replaces a secret
+  that was never confirmed, and is `ErrTwoFactorOn` for one that was), `TOTP`,
+  `UseTOTPStep` and `UseRecoveryCode` (each one statement, so a code works once),
+  and `ConfirmTOTP`, which uses the step, confirms the secret and stores the recovery
+  codes in one transaction.
+  ([`97bd475`](https://github.com/RISHII7/pulse/commit/97bd475))
+- **Single sign-on** (`sso_store.go`): `SetSSO` (enforcing it ends the sessions of
+  everyone who is not an owner, in the same transaction), `SSO`, `RemoveSSO`, `SSOOf`
+  (an organization without a connection and one that does not exist look the same),
+  `PasswordAllowed` (an owner keeps a password, so a provider that is down cannot lock
+  an organization out) and `SSOLogin`, which finds or creates the user, ties the
+  provider's subject and adds the membership in one transaction. An address that has an
+  account elsewhere is `ErrAccountExists`, not a takeover.
+  ([`4643d66`](https://github.com/RISHII7/pulse/commit/4643d66))
+- **Invitations** (`auth_store.go`): accepting an invitation as a new user is refused with
+  `ErrSSORequired` in an organization that requires single sign-on, because it would
+  create a password that does not open it.
+  ([`1974094`](https://github.com/RISHII7/pulse/commit/1974094))
+- **Statuses** (`handler.go`): `ErrTwoFactorOn` and `ErrAccountExists` are 409,
+  `ErrNoUser` and `ErrNoSSO` are 404, `ErrNoSecret` is 412, `ErrSSORequired` is 403, and
+  `ErrBadCode` and `ErrNotStashed` are 401.
+  ([`34f760c`](https://github.com/RISHII7/pulse/commit/34f760c))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
