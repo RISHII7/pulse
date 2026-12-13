@@ -803,4 +803,35 @@ A password becomes something we may store, in one small package.
   the shipped parameters takes about 30 ms on the development machine.
   ([`0a139c3`](https://github.com/RISHII7/pulse/commit/0a139c3))
 
+###### Redis and mail infrastructure: [#33](https://github.com/RISHII7/pulse/pull/33) (`feature/redis-and-mail-infrastructure`)
+
+The shared plumbing identity needs to count logins and send email. Nothing uses it
+yet.
+
+- **Settings, each behind its own need**: `REDIS_URL`, `SMTP_ADDR`, `MAIL_FROM` and
+  `PUBLIC_URL`, asked for only by a service that lists `config.Redis` or
+  `config.Mail`. On a laptop they default to what Compose runs
+  (`redis://localhost:6379`, `localhost:1025`, `hello@pulse.test`,
+  `http://localhost:8080`). In prod nothing is guessed: a missing `REDIS_URL`, or any
+  of the three mail values, stops the service from starting, and the mail message
+  names all three because they only make sense together. `PUBLIC_URL` is the
+  address of the gateway, where the links in emails point. `TestLoadNeeds` covers
+  the prod case.
+  ([`d910c7d`](https://github.com/RISHII7/pulse/commit/d910c7d))
+- **`internal/platform/redis`**: `Open(ctx, url)` parses a `redis://` URL, connects
+  with `go-redis` and pings before returning, closing the client on failure, so a
+  service whose counters are down does not start and quietly stop counting. Adds
+  `github.com/redis/go-redis/v9` and, indirectly, `cespare/xxhash` and
+  `go.uber.org/atomic`.
+  ([`10542b5`](https://github.com/RISHII7/pulse/commit/10542b5))
+- **`redistest`**: `Open(t)` gives a test the Compose Redis, and skips with a reason
+  when there is none, like `pgtest` does for Postgres.
+  ([`929c200`](https://github.com/RISHII7/pulse/commit/929c200))
+- **Compose**: `redis:8.12.0-alpine` with snapshots and the append-only file off, so
+  it writes nothing to disk and a restart zeroes counters that only ever expire, with
+  a `redis-cli ping` healthcheck. `axllent/mailpit:v1.34.1`, a mail server that
+  delivers nothing, with SMTP on 1025 and the inbox, a web page and an API, on 8025.
+  Both images are pinned to exact tags.
+  ([`c2174a8`](https://github.com/RISHII7/pulse/commit/c2174a8))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
