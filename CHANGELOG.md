@@ -20,8 +20,9 @@ once it has a first release.
 ## [Unreleased]
 
 Pulse has no release yet. The `main` branch holds only the project's front-door
-and governance files. Code arrives with the first release, after the
-`epic/foundations` branch is finished and merged through `develop`.
+and governance files. Code arrives with the first release. The Foundations epic and
+the Identity and Access epic have been merged into `develop`, and `main` is not
+updated until a release is cut from it.
 
 ### Added
 
@@ -725,13 +726,16 @@ A tool for the people who run Pulse.
   lists none, and a token with no tenant answers `permission_denied`.
   ([`201cb5c`](https://github.com/RISHII7/pulse/commit/201cb5c))
 
-#### Identity and Access epic (`epic/identity-and-access`)
+#### Identity and Access epic: [#51](https://github.com/RISHII7/pulse/pull/51) (`epic/identity-and-access`)
 
 Who a person is, and what they may do. This epic turns identity from a list of
-organizations and members into a service people can sign up to and log in with:
-accounts, sessions, passwords, and the cookie the gateway trusts. It starts from
-`develop`, which already holds the Foundations epic. Each feature below is recorded
-with its own pull request and commit links.
+organizations and members into a service people can sign up to and log in with, and
+into one that decides what each of them may do. It brings accounts, sessions,
+passwords and the cookie the gateway trusts; teams with roles and permissions that
+every call is checked against; and a second factor and single sign-on through an
+organization's own identity provider. It starts from `develop`, which already holds
+the Foundations epic. Each feature below is recorded with its own pull request and
+commit links.
 
 ##### Sign-up and Sessions: [#38](https://github.com/RISHII7/pulse/pull/38) (`feature/sign-up-and-sessions`)
 
