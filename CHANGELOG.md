@@ -725,4 +725,56 @@ A tool for the people who run Pulse.
   lists none, and a token with no tenant answers `permission_denied`.
   ([`201cb5c`](https://github.com/RISHII7/pulse/commit/201cb5c))
 
+#### Identity and Access epic (`epic/identity-and-access`)
+
+Who a person is, and what they may do. This epic turns identity from a list of
+organizations and members into a service people can sign up to and log in with:
+accounts, sessions, passwords, and the cookie the gateway trusts. It starts from
+`develop`, which already holds the Foundations epic. Each feature below is recorded
+with its own pull request and commit links.
+
+##### Sign-up and Sessions (`feature/sign-up-and-sessions`)
+
+A person can create an account, prove their email address, log in, stay logged in
+with a cookie, log out and reset a forgotten password. The gateway decides the
+tenant from the session and from nothing else. It is built from sub-features, each
+recorded below with its own pull request and commit links.
+
+###### Users, sessions and email links: [#31](https://github.com/RISHII7/pulse/pull/31) (`feature/users-sessions-and-email-links`)
+
+The three tables an account stands on, the queries over them, and nothing that
+calls those queries yet.
+
+- **`users`** (migration `00004_users.sql`): `id` (UUIDv7), `email`, `password_hash`,
+  `verified_at` (null until the address is proved) and `created_at`. A unique index
+  on `lower(email)` makes `Ada@Acme.test` and `ada@acme.test` one person, enforced by
+  the database. There is no `tenant_id` and no row policy: a person is not one
+  organization's row. `members` gains a nullable `user_id` that references `users`
+  (`ON DELETE CASCADE`, indexed), so a member added by email, who has not signed
+  up, stays valid with no backfill. Its Down section drops the column, then the
+  table.
+  ([`03a7925`](https://github.com/RISHII7/pulse/commit/03a7925))
+- **`sessions`** (`00005_sessions.sql`): one login, working in one organization.
+  Keyed by `token_hash`, the SHA-256 of the token, because the token itself is never
+  stored and a leaked table has nothing to replay. Holds `user_id`,
+  `organization_id`, `created_at` and `expires_at`, both references `ON DELETE
+  CASCADE`, with an index on `user_id` so ending every session of a user is a seek.
+  No tenant policy, since a session is how the tenant is found.
+  ([`14230a8`](https://github.com/RISHII7/pulse/commit/14230a8))
+- **`email_tokens`** (`00006_email_tokens.sql`): one table for the links we email,
+  hashed like a session token. `purpose` is checked to be `verify` or `reset`, so a
+  link made for one cannot do the other. There is no `used_at`: using a link deletes
+  it.
+  ([`99ac6e6`](https://github.com/RISHII7/pulse/commit/99ac6e6))
+- **Queries and generated code** (`queries/auth.sql`): `CreateUser`,
+  `GetUserByEmail`, `SetPasswordHash`, `GetOrganizationBySlug`, `AddOwner`,
+  `IsMember`, `CreateSession`, `GetSession`, `DeleteSession`, `DeleteUserSessions`,
+  `CreateEmailToken`, `UseEmailToken` and `MarkVerified`. `GetSession` joins the
+  user and drops expired rows in the query, and `UseEmailToken` is a
+  `DELETE ... RETURNING`, so a link works once even when clicked twice at the same
+  instant. `sqlc.yaml` maps nullable `uuid` to `*uuid.UUID` and nullable
+  `timestamptz` to `*time.Time`. `identity.Member` gains `UserID`, because the store
+  converts the generated row straight into it. `sqlc diff` is clean.
+  ([`22756ce`](https://github.com/RISHII7/pulse/commit/22756ce))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
