@@ -1127,7 +1127,7 @@ do exactly what their role allows, and the contract of every call says who may m
 - **`api/gateway.http`** rewritten for the new routes.
   ([`899ce59`](https://github.com/RISHII7/pulse/commit/899ce59))
 
-##### Two-Factor and Single Sign-On (`feature/two-factor-and-single-sign-on`)
+##### Two-Factor and Single Sign-On: [#50](https://github.com/RISHII7/pulse/pull/50) (`feature/two-factor-and-single-sign-on`)
 
 A password is no longer the only way in. A person can turn on a second factor, a code
 from an authenticator app that changes every thirty seconds, with recovery codes for
