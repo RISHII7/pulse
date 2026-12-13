@@ -961,4 +961,170 @@ feature becomes something a browser can use.
   password and an unknown email answered alike, and a password reset.
   ([`9a23d94`](https://github.com/RISHII7/pulse/commit/9a23d94))
 
+##### Teams, Roles and Permissions (`feature/teams-roles-and-permissions`)
+
+A team is more than a list of members. Every call now says in its own contract who
+may make it, one place in the server kit enforces that, and a person gets what their
+role allows: no more and no less. Nobody is added to a team, they are invited and they
+accept. An organization can make roles of its own, nobody can hand out a role that
+can do more than their own, and the last owner stays. It is built from sub-features,
+each recorded below with its own pull request and commit links.
+
+###### Permission catalog: [#39](https://github.com/RISHII7/pulse/pull/39) (`feature/permission-catalog`)
+
+The words the rest of the feature is written in, and nothing that uses them yet.
+
+- **`proto/pulse/authz/v1/options.proto`** and its generated code: two options on an
+  RPC. `(pulse.authz.v1.requires) = "members:invite"` names the permission a caller's
+  token must carry, and `(pulse.authz.v1.open) = true` marks a call that asks for none
+  on purpose, such as sign-up and login. The rule sits in the contract, next to the
+  call it protects, so the server kit can enforce it in one place, a test can walk
+  every RPC and check it against every role, and a reviewer reads the rule in the same
+  diff as the call. The options live in their own package because every service will
+  use them, with field numbers 50001 and 50002, in the range protobuf keeps for
+  extensions private to one organization.
+  ([`c38a076`](https://github.com/RISHII7/pulse/commit/c38a076))
+- **`internal/platform/authz`**: the ten permissions as constants (`members:read`,
+  `members:invite`, `members:remove`, `roles:manage`, `monitors:read`,
+  `monitors:write`, `billing:read`, `billing:manage`, `apikeys:manage`, `audit:read`),
+  with `All` and `Known`. The three built-in roles are code and not rows: `owner` has
+  all ten, `admin` all but `billing:manage`, and `member` has `members:read`,
+  `monitors:read` and `monitors:write`. A new service's permission therefore reaches
+  every owner with the deploy and needs no migration. `BuiltIn` returns a copy, so a
+  caller cannot change a role through the slice they were handed. `Covers` reports
+  whether one set of permissions includes another, and `RuleOf` reads the rule an RPC
+  declares, reporting false for an RPC that declares none or both. A test holds the
+  whole permission-by-role table written out by hand, so changing a role takes two
+  edits that a reviewer sees together.
+  ([`73bb8c6`](https://github.com/RISHII7/pulse/commit/73bb8c6))
+
+###### Roles and invitations schema: [#40](https://github.com/RISHII7/pulse/pull/40) (`feature/roles-and-invitations-schema`)
+
+The two tables the feature stands on, and nothing that uses them yet.
+
+- **`roles`** (migration `00007_roles.sql`): the roles an organization makes beyond
+  `owner`, `admin` and `member`, which are code and not rows. `id` (UUIDv7),
+  `tenant_id`, `name`, `permissions text[]` and `created_at`. A name is unique within
+  an organization, so two organizations can each have a `team-lead`. A second unique
+  constraint on `(tenant_id, id)` lets other tables point at a role and its tenant
+  together. The table is behind the same `tenant_isolation` row policy as `members`,
+  forced, so an unset tenant is an error. `members.role` stops being `NOT NULL` and
+  `members` gains a nullable `role_id`. A member has a built-in role by name or one of
+  the organization's own by ID, never both and never neither
+  (`members_one_role`), and the foreign key is the pair `(tenant_id, role_id)`, so no
+  member can hold another organization's role. Existing rows already have a role and
+  no `role_id`, so there is no backfill. The migration steps out of
+  `FORCE ROW LEVEL SECURITY` for the moment Postgres validates the existing rows as
+  the table's owner, and forces it again before it ends, in the migration's one
+  transaction. Its Down section drops the constraints, the column and the table.
+  ([`3eef6fd`](https://github.com/RISHII7/pulse/commit/3eef6fd))
+- **`invitations`** (`00008_invitations.sql`): a seat waiting for one address. It keeps
+  the SHA-256 of the token in the emailed link and never the token, and accepting
+  deletes the row, so a link works once. One invitation per address in an
+  organization (`UNIQUE (tenant_id, email)`), so inviting again replaces the link.
+  `invited_by` references `users` and cascades. The role is written like a member's,
+  with the same one-of check and the same composite foreign key, so a role that a
+  pending invitation still has cannot be deleted. The table is behind the tenant row
+  policy. Both migrations were applied, taken down and applied again on a scratch
+  database with no error.
+  ([`d8309df`](https://github.com/RISHII7/pulse/commit/d8309df))
+
+###### Permission checks: [#41](https://github.com/RISHII7/pulse/pull/41) (`feature/permission-checks`)
+
+The tools that enforce and test a permission, built ahead of the rules they enforce.
+
+- **A permission matrix** (`rpctest.Matrix`): calls every RPC of a proto package once
+  as `owner`, `admin`, `member` and as somebody with no permissions, and fails unless
+  each is refused exactly when the contract asks for a permission the caller lacks.
+  It walks the protobuf registry, so it needs no list and a new RPC is in the test the
+  day it exists. A call counts as refused only when it answers 403 and the message
+  names the permission the contract asked for. An RPC whose contract declares no rule,
+  or both, or a permission Pulse does not have, fails by name. When everything passes
+  it logs the table of who may do what. `RequireToken` was refactored onto the same
+  helpers (`methods`, `procedure`, `post`) with no change in what it does.
+  ([`8706977`](https://github.com/RISHII7/pulse/commit/8706977))
+- **`serveMux`** (`internal/platform/rpc`): a test helper that mounts any handlers
+  behind the kit's real handler options on a real h2c server, and returns everything
+  the kit logged. `serve` is now a wrapper over it.
+  ([`bc4013a`](https://github.com/RISHII7/pulse/commit/bc4013a))
+- **The `authorize` interceptor** (`internal/platform/rpc/authorize.go`): the one place
+  in Pulse where a permission is checked. It reads the rule an RPC declares with
+  `authz.RuleOf`. A contract with no rule, or both, is refused for everybody, even a
+  caller with every permission, and logged as `rpc has no rule`. An open RPC runs, and
+  so does a call whose verified token carries the permission. Any other call is
+  `permission_denied` with the message `this needs the permission ...`, and the log
+  line `rpc denied` has the procedure, the missing permission, the subject, the tenant
+  and the request ID. It is not installed yet: enforcing a rule an RPC has not
+  declared would refuse that RPC, so a later sub-feature turns it on with the
+  contracts.
+  ([`60e579f`](https://github.com/RISHII7/pulse/commit/60e579f))
+- **`pulse token -can`** (`cmd/pulse`): `-can members:read,members:invite` puts
+  permissions in a hand-signed token. Without the flag the token carries none, as
+  before, and the flag is not checked against Pulse's list.
+  ([`f1eec0a`](https://github.com/RISHII7/pulse/commit/f1eec0a))
+
+###### Teams, roles and invitations: [#42](https://github.com/RISHII7/pulse/pull/42) (`feature/teams-roles-and-invitations`)
+
+Nobody is added to a team: they are invited, and they join by accepting. A person can
+do exactly what their role allows, and the contract of every call says who may make it.
+
+- **Organizations are open** (`organizations.proto`): `CreateOrganization` and
+  `GetOrganization` carry `(pulse.authz.v1.open) = true`, because they come before an
+  organization has anybody in it. An open call still needs a token that is ours. The
+  generated code is regenerated.
+  ([`3a29e05`](https://github.com/RISHII7/pulse/commit/3a29e05))
+- **The invitation email** (`mail.go`): names the organization and who invited you, has
+  one link that works once for seven days, and escapes everything a person typed.
+  ([`49191f8`](https://github.com/RISHII7/pulse/commit/49191f8))
+- **409 for a conflict** (gateway `errors.go`): `failed_precondition`, which identity
+  answers when a request is fine and the state it would leave is not, becomes 409.
+  Unmapped, it would have been a 500.
+  ([`bf19487`](https://github.com/RISHII7/pulse/commit/bf19487))
+- **Teams, roles and invitations, end to end**, as one commit because none of it
+  compiles or passes without the rest. The generated `MemberService` has no
+  `AddMember`, and the permission check refuses a call whose contract declares no rule.
+  - *Contracts*: `MemberService` is rewritten as `ListMembers`, `InviteMember`,
+    `ListInvitations`, `RevokeInvitation`, `ChangeRole` and `RemoveMember`, each with
+    the permission it needs. A new `RoleService` has `ListRoles`, `CreateRole`,
+    `UpdateRole` and `DeleteRole`. Every `AuthService` call is open, `AcceptInvitation`
+    is new, and `Session` carries the user's role and permissions.
+  - *Storage*: members are read with their role's name and permissions through a join.
+    `ChangeRole` and `RemoveMember` lock the owners' rows and refuse to leave none, so
+    two owners demoting each other at once take turns. Removing a member ends their
+    sessions in that organization only. A session's role and permissions are read at
+    every lookup and never stored, so a change applies on the next request.
+    `UseInvitation` is a `DELETE ... RETURNING` that ignores an expired row, so a link
+    works once. Accepting creates a verified account when there is none, and the
+    membership, in one transaction.
+  - *Handlers*: `mayGive` is the rule that nobody hands out more than they have, for
+    inviting, making a role, changing a role and removing a member. Role names are 2
+    to 40 lowercase letters, digits and single dashes, and a built-in name cannot be
+    taken. An address that already has an account is told to log in and accept from
+    there. The last owner and a role still in use are `failed_precondition`.
+  - *Enforcement*: `HandlerOptions` installs `authorize` after `authenticate`. From
+    here a call needs the permission its contract names.
+  - *Gateway*: routes for members, role changes, removal, invitations (list, send,
+    revoke, accept) and roles. `POST /v1/members` is gone. Accepting works with or
+    without a session cookie, and a new account gets a session. `identify` signs the
+    session's permissions into the internal token, and `/v1/me` shows the role and
+    permissions.
+  - *Tests*: the member tests are rewritten around invitations, the last owner and
+    tenant isolation, the gateway tests around the new routes, and a permission matrix
+    mounts the real handlers on the real database and calls every RPC as owner, admin,
+    member and nobody.
+  ([`69cfeed`](https://github.com/RISHII7/pulse/commit/69cfeed))
+- **Role tests**: a role is made with its name and permissions checked, a permission
+  listed twice is kept once, a built-in name and a taken name are `already_exists`,
+  and a misspelled permission is refused. One role is followed through its life: it
+  gives a member a permission on their next request, loses it for everybody at once,
+  and cannot be deleted while a member or a waiting invitation has it. Another
+  organization cannot use, change or delete it.
+  ([`c04aab4`](https://github.com/RISHII7/pulse/commit/c04aab4))
+- **Interceptor tests**: a call needs exactly the permission its contract names, among
+  others or alone, and the caller is told which one is missing while the log says who
+  asked. A call with no rule is refused even for a caller with every permission.
+  ([`b77edea`](https://github.com/RISHII7/pulse/commit/b77edea))
+- **`api/gateway.http`** rewritten for the new routes.
+  ([`899ce59`](https://github.com/RISHII7/pulse/commit/899ce59))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
