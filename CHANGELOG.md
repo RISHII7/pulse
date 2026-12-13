@@ -20,8 +20,9 @@ once it has a first release.
 ## [Unreleased]
 
 Pulse has no release yet. The `main` branch holds only the project's front-door
-and governance files. Code arrives with the first release, after the
-`epic/foundations` branch is finished and merged through `develop`.
+and governance files. Code arrives with the first release. The Foundations epic and
+the Identity and Access epic have been merged into `develop`, and `main` is not
+updated until a release is cut from it.
 
 ### Added
 
@@ -724,5 +725,580 @@ A tool for the people who run Pulse.
   running: a token for Acme lists its member, a token for a tenant with nobody
   lists none, and a token with no tenant answers `permission_denied`.
   ([`201cb5c`](https://github.com/RISHII7/pulse/commit/201cb5c))
+
+#### Identity and Access epic: [#51](https://github.com/RISHII7/pulse/pull/51) (`epic/identity-and-access`)
+
+Who a person is, and what they may do. This epic turns identity from a list of
+organizations and members into a service people can sign up to and log in with, and
+into one that decides what each of them may do. It brings accounts, sessions,
+passwords and the cookie the gateway trusts; teams with roles and permissions that
+every call is checked against; and a second factor and single sign-on through an
+organization's own identity provider. It starts from `develop`, which already holds
+the Foundations epic. Each feature below is recorded with its own pull request and
+commit links.
+
+##### Sign-up and Sessions: [#38](https://github.com/RISHII7/pulse/pull/38) (`feature/sign-up-and-sessions`)
+
+A person can create an account, prove their email address, log in, stay logged in
+with a cookie, log out and reset a forgotten password. The gateway decides the
+tenant from the session and from nothing else. It is built from sub-features, each
+recorded below with its own pull request and commit links.
+
+###### Users, sessions and email links: [#31](https://github.com/RISHII7/pulse/pull/31) (`feature/users-sessions-and-email-links`)
+
+The three tables an account stands on, the queries over them, and nothing that
+calls those queries yet.
+
+- **`users`** (migration `00004_users.sql`): `id` (UUIDv7), `email`, `password_hash`,
+  `verified_at` (null until the address is proved) and `created_at`. A unique index
+  on `lower(email)` makes `Ada@Acme.test` and `ada@acme.test` one person, enforced by
+  the database. There is no `tenant_id` and no row policy: a person is not one
+  organization's row. `members` gains a nullable `user_id` that references `users`
+  (`ON DELETE CASCADE`, indexed), so a member added by email, who has not signed
+  up, stays valid with no backfill. Its Down section drops the column, then the
+  table.
+  ([`03a7925`](https://github.com/RISHII7/pulse/commit/03a7925))
+- **`sessions`** (`00005_sessions.sql`): one login, working in one organization.
+  Keyed by `token_hash`, the SHA-256 of the token, because the token itself is never
+  stored and a leaked table has nothing to replay. Holds `user_id`,
+  `organization_id`, `created_at` and `expires_at`, both references `ON DELETE
+  CASCADE`, with an index on `user_id` so ending every session of a user is a seek.
+  No tenant policy, since a session is how the tenant is found.
+  ([`14230a8`](https://github.com/RISHII7/pulse/commit/14230a8))
+- **`email_tokens`** (`00006_email_tokens.sql`): one table for the links we email,
+  hashed like a session token. `purpose` is checked to be `verify` or `reset`, so a
+  link made for one cannot do the other. There is no `used_at`: using a link deletes
+  it.
+  ([`99ac6e6`](https://github.com/RISHII7/pulse/commit/99ac6e6))
+- **Queries and generated code** (`queries/auth.sql`): `CreateUser`,
+  `GetUserByEmail`, `SetPasswordHash`, `GetOrganizationBySlug`, `AddOwner`,
+  `IsMember`, `CreateSession`, `GetSession`, `DeleteSession`, `DeleteUserSessions`,
+  `CreateEmailToken`, `UseEmailToken` and `MarkVerified`. `GetSession` joins the
+  user and drops expired rows in the query, and `UseEmailToken` is a
+  `DELETE ... RETURNING`, so a link works once even when clicked twice at the same
+  instant. `sqlc.yaml` maps nullable `uuid` to `*uuid.UUID` and nullable
+  `timestamptz` to `*time.Time`. `identity.Member` gains `UserID`, because the store
+  converts the generated row straight into it. `sqlc diff` is clean.
+  ([`22756ce`](https://github.com/RISHII7/pulse/commit/22756ce))
+
+###### Passwords, with argon2id: [#32](https://github.com/RISHII7/pulse/pull/32) (`feature/argon2id-passwords`)
+
+A password becomes something we may store, in one small package.
+
+- **`internal/identity/password`**: `Hasher` with `Hash`, `Verify` and
+  `NeedsRehash`. Hashes are argon2id with a new 16-byte salt each time and a 32-byte
+  key, written in the standard encoded form
+  `$argon2id$v=19$m=65536,t=3,p=4$salt$key`. The cost and salt live in the string, so
+  `Verify` uses the parameters the hash was made with, compares in constant time,
+  and a later rise in cost breaks no old hash. `NeedsRehash` lets a login upgrade a
+  hash made with other parameters. Anything that is not one of our hashes, such as
+  another algorithm, zero passes or a bad salt, is `ErrMalformed`, so a corrupt row
+  is not mistaken for a wrong password. `Default` is the second set RFC 9106
+  recommends: 64 MiB, 3 passes, 4 threads.
+  To keep memory bounded, a hasher holds one slot per hash allowed to run. A caller
+  takes a slot before hashing, and one whose context ends while it waits gives up
+  without taking the memory, so the cost is at most `atOnce` times 64 MiB however
+  many people log in. Adds `golang.org/x/crypto` and, indirectly, `golang.org/x/sys`.
+  ([`1497532`](https://github.com/RISHII7/pulse/commit/1497532))
+- **Tests and a benchmark**: the encoded prefix, a fresh salt for the same password,
+  seven `Verify` cases (right, wrong, empty, tampered key, and three strings that
+  are not our hashes), an old hash that still verifies and asks to be rehashed, and
+  a full hasher that makes a caller give up when its time runs out. One hash with
+  the shipped parameters takes about 30 ms on the development machine.
+  ([`0a139c3`](https://github.com/RISHII7/pulse/commit/0a139c3))
+
+###### Redis and mail infrastructure: [#33](https://github.com/RISHII7/pulse/pull/33) (`feature/redis-and-mail-infrastructure`)
+
+The shared plumbing identity needs to count logins and send email. Nothing uses it
+yet.
+
+- **Settings, each behind its own need**: `REDIS_URL`, `SMTP_ADDR`, `MAIL_FROM` and
+  `PUBLIC_URL`, asked for only by a service that lists `config.Redis` or
+  `config.Mail`. On a laptop they default to what Compose runs
+  (`redis://localhost:6379`, `localhost:1025`, `hello@pulse.test`,
+  `http://localhost:8080`). In prod nothing is guessed: a missing `REDIS_URL`, or any
+  of the three mail values, stops the service from starting, and the mail message
+  names all three because they only make sense together. `PUBLIC_URL` is the
+  address of the gateway, where the links in emails point. `TestLoadNeeds` covers
+  the prod case.
+  ([`d910c7d`](https://github.com/RISHII7/pulse/commit/d910c7d))
+- **`internal/platform/redis`**: `Open(ctx, url)` parses a `redis://` URL, connects
+  with `go-redis` and pings before returning, closing the client on failure, so a
+  service whose counters are down does not start and quietly stop counting. Adds
+  `github.com/redis/go-redis/v9` and, indirectly, `cespare/xxhash` and
+  `go.uber.org/atomic`.
+  ([`10542b5`](https://github.com/RISHII7/pulse/commit/10542b5))
+- **`redistest`**: `Open(t)` gives a test the Compose Redis, and skips with a reason
+  when there is none, like `pgtest` does for Postgres.
+  ([`929c200`](https://github.com/RISHII7/pulse/commit/929c200))
+- **Compose**: `redis:8.12.0-alpine` with snapshots and the append-only file off, so
+  it writes nothing to disk and a restart zeroes counters that only ever expire, with
+  a `redis-cli ping` healthcheck. `axllent/mailpit:v1.34.1`, a mail server that
+  delivers nothing, with SMTP on 1025 and the inbox, a web page and an API, on 8025.
+  Both images are pinned to exact tags.
+  ([`c2174a8`](https://github.com/RISHII7/pulse/commit/c2174a8))
+
+###### Login throttle: [#34](https://github.com/RISHII7/pulse/pull/34) (`feature/login-throttle`)
+
+Wrong guesses are counted where every copy of identity can see them. Nothing calls
+it yet.
+
+- **`Throttle`** (`internal/identity/throttle.go`): `Attempt(ctx, email, address)`
+  counts one attempt against the email and against the address and returns how long
+  to wait, or zero. `Forgive(ctx, email)` forgets an email's attempts after a good
+  login. The limits are 5 per account and 20 per address in a 15 minute window. The
+  address limit is higher because an office can share one address, and it catches a
+  guesser rotating through accounts. A count is one `MULTI/EXEC` of `INCR`,
+  `EXPIRE NX` and `PTTL`, so no attempt slips in between, and the window starts at
+  the first attempt and is never extended: nobody is locked out longer than 15
+  minutes from the first guess. Only a success forgives, and only the email's count.
+  When Redis is down the throttle is off and says so in the log, because each guess
+  still costs a full hash and a Redis outage should not become a login outage. A
+  known trade-off: anybody can lock a known address out for up to 15 minutes.
+  ([`8283324`](https://github.com/RISHII7/pulse/commit/8283324))
+- **Tests** against the real Compose Redis: five attempts are allowed and the sixth
+  waits about the whole window, another address does not give the account more
+  guesses, `Forgive` resets it, and the 21st attempt from one address waits. With the
+  client closed, six attempts all go through. No key is left behind.
+  ([`5d1608f`](https://github.com/RISHII7/pulse/commit/5d1608f))
+
+###### Email sending: [#35](https://github.com/RISHII7/pulse/pull/35) (`feature/email-sending`)
+
+Identity can send a message with a link in it. Nothing calls it yet.
+
+- **`Mailer`, `SMTPMailer` and two messages** (`internal/identity/mail.go`): `Mailer`
+  is a one-method interface, so a notification service can take sending over later
+  and only this file changes. `SMTPMailer` dials with the caller's context and puts
+  its deadline on the connection, so a slow mail server cannot hold a request longer
+  than the request's own time, and sends one UTF-8 HTML message through
+  `net/smtp`, wrapping every failure as `mail: ...`. On a laptop it talks to Mailpit.
+  It has no authentication and no TLS, so a real provider needs those added, or
+  another `Mailer`, before prod can send. `verifyEmail` ("Welcome to Pulse") and
+  `resetEmail` ("Reset your password") take the link and return the HTML. They say
+  the confirmation link works once for 24 hours and the reset link once for one
+  hour, the lifetimes the tokens are given.
+  ([`787deea`](https://github.com/RISHII7/pulse/commit/787deea))
+
+###### Sign-up and login in identity: [#36](https://github.com/RISHII7/pulse/pull/36) (`feature/identity-sign-up-and-login`)
+
+Identity can say who a person is. It serves a new contract, `AuthService`, on top of
+everything the earlier sub-features added.
+
+- **The contract** (`proto/pulse/identity/v1/auth.proto`): `SignUp`, `LogIn`, `LogOut`,
+  `LookupSession`, `VerifyEmail`, `RequestPasswordReset` and `ResetPassword`, and a
+  `Session` message that carries the token once, when the session is made. A login
+  names its organization by slug and carries the client's address, because failed
+  logins are counted against both. The gateway is the only caller. `buf lint` and
+  `buf breaking` are clean.
+  ([`42bb0ff`](https://github.com/RISHII7/pulse/commit/42bb0ff))
+- **Storage** (`auth_store.go`): `SignUp` writes the user, the organization and the
+  owner membership in one transaction, running as the tenant it creates because
+  `members` is behind the row policy, and tells a taken email from a taken slug by the
+  constraint's name. `MemberOf` answers an unknown organization and a non-member the
+  same way. `Session` ignores an expired session. `VerifyEmail` and `ResetPassword`
+  each use up their link and make their change in one transaction. A reset also ends
+  every session of the user and marks the address verified, because the link came out
+  of their inbox.
+  ([`7520213`](https://github.com/RISHII7/pulse/commit/7520213))
+- **Shared validation and error codes** (`handler.go`): `validOrganization` is used by
+  `CreateOrganization` and by sign-up, so both refuse the same names with the same
+  words. `ErrEmailTaken` is `already_exists`. A session that is gone and a link that
+  is used, expired or never ours are both `not_found`.
+  ([`77ff998`](https://github.com/RISHII7/pulse/commit/77ff998))
+- **`AuthHandler`, the generated code and the wiring**: sign-up needs an email that
+  parses as a bare address (stored in lower case), a password of 12 to 128 characters
+  and a valid organization, sends a verification email whose link works once for 24
+  hours, and logs the new user in. Login gives one answer to every failure, "wrong
+  email, password or organization", verifies a decoy hash for unknown emails so they
+  take as long, refuses anything longer than a real email or password before it is
+  counted or hashed, counts each attempt first and answers `resource_exhausted` with a
+  `Retry-After` when there are too many, forgives the email's count on success,
+  rehashes a password made with older parameters, and starts a session of seven days.
+  A reset request is answered at once and the same for every email, and the work of
+  finding the user and sending the message happens afterwards, so its timing says
+  nothing. The reset link works once for one hour and leads to
+  `PUBLIC_URL/reset-password`. Tokens are random (130 bits) and only their SHA-256 is
+  kept. `Mount` takes the handler and serves `AuthService` behind the same token
+  check, and `TestEveryCallNeedsAToken` now covers eleven calls. `cmd/identity` asks
+  for the Redis and Mail needs, and builds a hasher that allows four hashes at once,
+  256 MiB at most. The generated code and the mount are one commit because the token
+  test fails for any generated call that nothing serves.
+  ([`f59dc51`](https://github.com/RISHII7/pulse/commit/f59dc51))
+- **Tests**, on the real Postgres with a cheap hasher, a limiter that never waits and
+  an outbox for mail: all-or-nothing sign-up, six login cases that all fail the same
+  way, rehash on login, sessions (a hash that is useless as a token, expiry, logout
+  twice), a verification link that works once, and a reset that works once, is
+  answered the same for an unknown address, and ends the old sessions.
+  ([`22de6e5`](https://github.com/RISHII7/pulse/commit/22de6e5))
+
+###### Gateway sessions: [#37](https://github.com/RISHII7/pulse/pull/37) (`feature/gateway-sessions`)
+
+The gateway stops trusting the URL and starts trusting a session cookie, and the
+feature becomes something a browser can use.
+
+- **The caller on the log line** (`internal/platform/rpc`): the kit's log line gains
+  the verified token's subject, read with `authn.From`, so a line reads who as well as
+  which tenant and which request. It is an ID, never an email or a name.
+  ([`3bb10c0`](https://github.com/RISHII7/pulse/commit/3bb10c0))
+- **More statuses**: `unauthenticated` is 401, `permission_denied` is 403 and
+  `resource_exhausted` is 429, and a `Retry-After` that a service attaches is copied
+  to the response, so a throttled client is told how long to wait.
+  ([`1737ae8`](https://github.com/RISHII7/pulse/commit/1737ae8))
+- **Routes, session middleware and the cookie**: `POST /v1/signup`, `/v1/login` and
+  `/v1/logout`, `GET /v1/verify-email`, `POST /v1/password-reset` and
+  `/v1/password-reset/confirm` run before a session. `GET /v1/me`, `GET /v1/members`
+  and `POST /v1/members` run with one, and adding a member needs a confirmed email.
+  `identify` reads the cookie, asks identity whose session it is, and signs a token
+  that names that user and that session's organization. It never reads the URL or the
+  body for the tenant, and it is still the only place that decides it. The session
+  token goes out in a cookie and nowhere else: `HttpOnly`, `SameSite=Lax`, `Path=/`,
+  and in prod also `Secure` and named `__Host-pulse_session`, which the browser
+  enforces. Everything sits behind `http.NewCrossOriginProtection`, so a request from
+  another site that changes something is refused with 403. A reset request is
+  answered 202 for every email, and a confirmed reset is 204. The gateway tests are
+  rewritten around the new routes. **Removed:** the four `/v1/organizations` routes
+  and the gateway's organization client. An organization is made by signing up, and
+  identity still serves that contract.
+  ([`e04e44e`](https://github.com/RISHII7/pulse/commit/e04e44e))
+- **`api/gateway.http`** rewritten for the new routes: Ada signs up, two tenants each
+  see only their own members, a cross-site post is refused, logout and login, a wrong
+  password and an unknown email answered alike, and a password reset.
+  ([`9a23d94`](https://github.com/RISHII7/pulse/commit/9a23d94))
+
+##### Teams, Roles and Permissions: [#43](https://github.com/RISHII7/pulse/pull/43) (`feature/teams-roles-and-permissions`)
+
+A team is more than a list of members. Every call now says in its own contract who
+may make it, one place in the server kit enforces that, and a person gets what their
+role allows: no more and no less. Nobody is added to a team, they are invited and they
+accept. An organization can make roles of its own, nobody can hand out a role that
+can do more than their own, and the last owner stays. It is built from sub-features,
+each recorded below with its own pull request and commit links.
+
+###### Permission catalog: [#39](https://github.com/RISHII7/pulse/pull/39) (`feature/permission-catalog`)
+
+The words the rest of the feature is written in, and nothing that uses them yet.
+
+- **`proto/pulse/authz/v1/options.proto`** and its generated code: two options on an
+  RPC. `(pulse.authz.v1.requires) = "members:invite"` names the permission a caller's
+  token must carry, and `(pulse.authz.v1.open) = true` marks a call that asks for none
+  on purpose, such as sign-up and login. The rule sits in the contract, next to the
+  call it protects, so the server kit can enforce it in one place, a test can walk
+  every RPC and check it against every role, and a reviewer reads the rule in the same
+  diff as the call. The options live in their own package because every service will
+  use them, with field numbers 50001 and 50002, in the range protobuf keeps for
+  extensions private to one organization.
+  ([`c38a076`](https://github.com/RISHII7/pulse/commit/c38a076))
+- **`internal/platform/authz`**: the ten permissions as constants (`members:read`,
+  `members:invite`, `members:remove`, `roles:manage`, `monitors:read`,
+  `monitors:write`, `billing:read`, `billing:manage`, `apikeys:manage`, `audit:read`),
+  with `All` and `Known`. The three built-in roles are code and not rows: `owner` has
+  all ten, `admin` all but `billing:manage`, and `member` has `members:read`,
+  `monitors:read` and `monitors:write`. A new service's permission therefore reaches
+  every owner with the deploy and needs no migration. `BuiltIn` returns a copy, so a
+  caller cannot change a role through the slice they were handed. `Covers` reports
+  whether one set of permissions includes another, and `RuleOf` reads the rule an RPC
+  declares, reporting false for an RPC that declares none or both. A test holds the
+  whole permission-by-role table written out by hand, so changing a role takes two
+  edits that a reviewer sees together.
+  ([`73bb8c6`](https://github.com/RISHII7/pulse/commit/73bb8c6))
+
+###### Roles and invitations schema: [#40](https://github.com/RISHII7/pulse/pull/40) (`feature/roles-and-invitations-schema`)
+
+The two tables the feature stands on, and nothing that uses them yet.
+
+- **`roles`** (migration `00007_roles.sql`): the roles an organization makes beyond
+  `owner`, `admin` and `member`, which are code and not rows. `id` (UUIDv7),
+  `tenant_id`, `name`, `permissions text[]` and `created_at`. A name is unique within
+  an organization, so two organizations can each have a `team-lead`. A second unique
+  constraint on `(tenant_id, id)` lets other tables point at a role and its tenant
+  together. The table is behind the same `tenant_isolation` row policy as `members`,
+  forced, so an unset tenant is an error. `members.role` stops being `NOT NULL` and
+  `members` gains a nullable `role_id`. A member has a built-in role by name or one of
+  the organization's own by ID, never both and never neither
+  (`members_one_role`), and the foreign key is the pair `(tenant_id, role_id)`, so no
+  member can hold another organization's role. Existing rows already have a role and
+  no `role_id`, so there is no backfill. The migration steps out of
+  `FORCE ROW LEVEL SECURITY` for the moment Postgres validates the existing rows as
+  the table's owner, and forces it again before it ends, in the migration's one
+  transaction. Its Down section drops the constraints, the column and the table.
+  ([`3eef6fd`](https://github.com/RISHII7/pulse/commit/3eef6fd))
+- **`invitations`** (`00008_invitations.sql`): a seat waiting for one address. It keeps
+  the SHA-256 of the token in the emailed link and never the token, and accepting
+  deletes the row, so a link works once. One invitation per address in an
+  organization (`UNIQUE (tenant_id, email)`), so inviting again replaces the link.
+  `invited_by` references `users` and cascades. The role is written like a member's,
+  with the same one-of check and the same composite foreign key, so a role that a
+  pending invitation still has cannot be deleted. The table is behind the tenant row
+  policy. Both migrations were applied, taken down and applied again on a scratch
+  database with no error.
+  ([`d8309df`](https://github.com/RISHII7/pulse/commit/d8309df))
+
+###### Permission checks: [#41](https://github.com/RISHII7/pulse/pull/41) (`feature/permission-checks`)
+
+The tools that enforce and test a permission, built ahead of the rules they enforce.
+
+- **A permission matrix** (`rpctest.Matrix`): calls every RPC of a proto package once
+  as `owner`, `admin`, `member` and as somebody with no permissions, and fails unless
+  each is refused exactly when the contract asks for a permission the caller lacks.
+  It walks the protobuf registry, so it needs no list and a new RPC is in the test the
+  day it exists. A call counts as refused only when it answers 403 and the message
+  names the permission the contract asked for. An RPC whose contract declares no rule,
+  or both, or a permission Pulse does not have, fails by name. When everything passes
+  it logs the table of who may do what. `RequireToken` was refactored onto the same
+  helpers (`methods`, `procedure`, `post`) with no change in what it does.
+  ([`8706977`](https://github.com/RISHII7/pulse/commit/8706977))
+- **`serveMux`** (`internal/platform/rpc`): a test helper that mounts any handlers
+  behind the kit's real handler options on a real h2c server, and returns everything
+  the kit logged. `serve` is now a wrapper over it.
+  ([`bc4013a`](https://github.com/RISHII7/pulse/commit/bc4013a))
+- **The `authorize` interceptor** (`internal/platform/rpc/authorize.go`): the one place
+  in Pulse where a permission is checked. It reads the rule an RPC declares with
+  `authz.RuleOf`. A contract with no rule, or both, is refused for everybody, even a
+  caller with every permission, and logged as `rpc has no rule`. An open RPC runs, and
+  so does a call whose verified token carries the permission. Any other call is
+  `permission_denied` with the message `this needs the permission ...`, and the log
+  line `rpc denied` has the procedure, the missing permission, the subject, the tenant
+  and the request ID. It is not installed yet: enforcing a rule an RPC has not
+  declared would refuse that RPC, so a later sub-feature turns it on with the
+  contracts.
+  ([`60e579f`](https://github.com/RISHII7/pulse/commit/60e579f))
+- **`pulse token -can`** (`cmd/pulse`): `-can members:read,members:invite` puts
+  permissions in a hand-signed token. Without the flag the token carries none, as
+  before, and the flag is not checked against Pulse's list.
+  ([`f1eec0a`](https://github.com/RISHII7/pulse/commit/f1eec0a))
+
+###### Teams, roles and invitations: [#42](https://github.com/RISHII7/pulse/pull/42) (`feature/teams-roles-and-invitations`)
+
+Nobody is added to a team: they are invited, and they join by accepting. A person can
+do exactly what their role allows, and the contract of every call says who may make it.
+
+- **Organizations are open** (`organizations.proto`): `CreateOrganization` and
+  `GetOrganization` carry `(pulse.authz.v1.open) = true`, because they come before an
+  organization has anybody in it. An open call still needs a token that is ours. The
+  generated code is regenerated.
+  ([`3a29e05`](https://github.com/RISHII7/pulse/commit/3a29e05))
+- **The invitation email** (`mail.go`): names the organization and who invited you, has
+  one link that works once for seven days, and escapes everything a person typed.
+  ([`49191f8`](https://github.com/RISHII7/pulse/commit/49191f8))
+- **409 for a conflict** (gateway `errors.go`): `failed_precondition`, which identity
+  answers when a request is fine and the state it would leave is not, becomes 409.
+  Unmapped, it would have been a 500.
+  ([`bf19487`](https://github.com/RISHII7/pulse/commit/bf19487))
+- **Teams, roles and invitations, end to end**, as one commit because none of it
+  compiles or passes without the rest. The generated `MemberService` has no
+  `AddMember`, and the permission check refuses a call whose contract declares no rule.
+  - *Contracts*: `MemberService` is rewritten as `ListMembers`, `InviteMember`,
+    `ListInvitations`, `RevokeInvitation`, `ChangeRole` and `RemoveMember`, each with
+    the permission it needs. A new `RoleService` has `ListRoles`, `CreateRole`,
+    `UpdateRole` and `DeleteRole`. Every `AuthService` call is open, `AcceptInvitation`
+    is new, and `Session` carries the user's role and permissions.
+  - *Storage*: members are read with their role's name and permissions through a join.
+    `ChangeRole` and `RemoveMember` lock the owners' rows and refuse to leave none, so
+    two owners demoting each other at once take turns. Removing a member ends their
+    sessions in that organization only. A session's role and permissions are read at
+    every lookup and never stored, so a change applies on the next request.
+    `UseInvitation` is a `DELETE ... RETURNING` that ignores an expired row, so a link
+    works once. Accepting creates a verified account when there is none, and the
+    membership, in one transaction.
+  - *Handlers*: `mayGive` is the rule that nobody hands out more than they have, for
+    inviting, making a role, changing a role and removing a member. Role names are 2
+    to 40 lowercase letters, digits and single dashes, and a built-in name cannot be
+    taken. An address that already has an account is told to log in and accept from
+    there. The last owner and a role still in use are `failed_precondition`.
+  - *Enforcement*: `HandlerOptions` installs `authorize` after `authenticate`. From
+    here a call needs the permission its contract names.
+  - *Gateway*: routes for members, role changes, removal, invitations (list, send,
+    revoke, accept) and roles. `POST /v1/members` is gone. Accepting works with or
+    without a session cookie, and a new account gets a session. `identify` signs the
+    session's permissions into the internal token, and `/v1/me` shows the role and
+    permissions.
+  - *Tests*: the member tests are rewritten around invitations, the last owner and
+    tenant isolation, the gateway tests around the new routes, and a permission matrix
+    mounts the real handlers on the real database and calls every RPC as owner, admin,
+    member and nobody.
+  ([`69cfeed`](https://github.com/RISHII7/pulse/commit/69cfeed))
+- **Role tests**: a role is made with its name and permissions checked, a permission
+  listed twice is kept once, a built-in name and a taken name are `already_exists`,
+  and a misspelled permission is refused. One role is followed through its life: it
+  gives a member a permission on their next request, loses it for everybody at once,
+  and cannot be deleted while a member or a waiting invitation has it. Another
+  organization cannot use, change or delete it.
+  ([`c04aab4`](https://github.com/RISHII7/pulse/commit/c04aab4))
+- **Interceptor tests**: a call needs exactly the permission its contract names, among
+  others or alone, and the caller is told which one is missing while the log says who
+  asked. A call with no rule is refused even for a caller with every permission.
+  ([`b77edea`](https://github.com/RISHII7/pulse/commit/b77edea))
+- **`api/gateway.http`** rewritten for the new routes.
+  ([`899ce59`](https://github.com/RISHII7/pulse/commit/899ce59))
+
+##### Two-Factor and Single Sign-On: [#50](https://github.com/RISHII7/pulse/pull/50) (`feature/two-factor-and-single-sign-on`)
+
+A password is no longer the only way in. A person can turn on a second factor, a code
+from an authenticator app that changes every thirty seconds, with recovery codes for
+the day the phone is gone. An organization can connect its own identity provider over
+OpenID Connect, so its people log in with the account they already have at work, and it
+can require that provider, so a password no longer opens the organization. It is built
+from sub-features, each recorded below with its own pull request and commit links.
+
+###### Second factor and single sign-on schema: [#45](https://github.com/RISHII7/pulse/pull/45) (`feature/second-factor-and-sso-schema`)
+
+The storage the feature stands on, and nothing that uses it yet.
+
+- **`sso:manage`** (`internal/platform/authz`): an eleventh permission, "connect an
+  identity provider, and require it". The `owner` has it, and the built-in `admin` is
+  now every permission except `billing:manage` and `sso:manage`, because whoever holds
+  it decides how everybody else logs in. A custom role can hold it only if the person
+  making the role does. The table of who may do what, written out by hand in the test,
+  gains its row.
+  ([`11df320`](https://github.com/RISHII7/pulse/commit/11df320))
+- **`totp_secrets` and `recovery_codes`** (migration `00009_two_factor.sql`): one secret
+  per user, kept for the user and not for an organization, so it has no `tenant_id`
+  and no row policy. `confirmed_at` stays null until a first code from the person's app
+  has been seen, so a secret that was never finished does not count and cannot lock
+  anybody out. `last_step` is the last accepted thirty-second step, and a code is only
+  accepted for a later one, so it works once. Recovery codes keep only their SHA-256 and
+  are deleted when used. The secret is stored as it is, and the migration says so. Its
+  Down section drops both tables, and the Up, Down and Up again were run on an empty
+  database with no error.
+  ([`a4b1a06`](https://github.com/RISHII7/pulse/commit/a4b1a06))
+- **`sso_connections` and `sso_identities`** (`00010_sso.sql`): one connection per
+  organization with the provider's issuer, the client id and secret, the role a person
+  gets at their first login (a built-in role by name or one of the organization's own
+  by ID, never both and never neither, with the same composite foreign key as a member's
+  role), and `enforced`. An identity is a provider's own stable subject for a person,
+  unique within an organization, so a person is recognised by that and not by an
+  address. Both tables are behind the tenant row policy. The client secret is stored as
+  it is, and the migration says so. Applied, taken down and applied again with no error.
+  ([`95f75f6`](https://github.com/RISHII7/pulse/commit/95f75f6))
+- **Queries and generated code** (`two_factor.sql`, `sso.sql`): `StartTOTP` replaces a
+  secret that was never confirmed and leaves a confirmed one, `UseTOTPStep` is one
+  `UPDATE ... WHERE last_step < $2` so two requests with the same code cannot both win,
+  recovery codes are inserted as an array and deleted by hash, and the connection is
+  read with its default role's permissions joined from `roles`. `CreateSSOUser` makes a
+  verified user with an empty password hash, which matches nothing, and
+  `EndMemberSessions` ends every session in an organization except its owners'.
+  `sqlc diff` is clean.
+  ([`77a75af`](https://github.com/RISHII7/pulse/commit/77a75af))
+- **Tenant test**: `sso_connections` and `sso_identities` join the table that
+  `TestTenantTablesDoNotLeak` attacks eight ways each as the application's own role:
+  read by ID, by tenant and by scanning everything, update, delete, insert for another
+  tenant, move a row to another tenant, and no tenant at all.
+  ([`1c235c7`](https://github.com/RISHII7/pulse/commit/1c235c7))
+
+###### Second factor and single sign-on stores: [#46](https://github.com/RISHII7/pulse/pull/46) (`feature/second-factor-and-sso-stores`)
+
+The code that reads and writes those tables, and the places that had to know about them.
+Nothing calls it yet.
+
+- **A stash for a few minutes** (`internal/identity/stash.go`): `Put`, `Get`, `Take` and
+  `Drop` over Redis, holding a login that is waiting for its code, or a browser that is
+  away at an identity provider. `Take` is `GETDEL`, so what it returns it returns once.
+  A value is keyed by the SHA-256 of the token somebody holds for it, and by its kind,
+  so a copy of Redis is as useless as a copy of the sessions table.
+  ([`36eb38f`](https://github.com/RISHII7/pulse/commit/36eb38f))
+- **The second factor** (`two_factor_store.go`): `User`, `StartTOTP` (replaces a secret
+  that was never confirmed, and is `ErrTwoFactorOn` for one that was), `TOTP`,
+  `UseTOTPStep` and `UseRecoveryCode` (each one statement, so a code works once),
+  and `ConfirmTOTP`, which uses the step, confirms the secret and stores the recovery
+  codes in one transaction.
+  ([`97bd475`](https://github.com/RISHII7/pulse/commit/97bd475))
+- **Single sign-on** (`sso_store.go`): `SetSSO` (enforcing it ends the sessions of
+  everyone who is not an owner, in the same transaction), `SSO`, `RemoveSSO`, `SSOOf`
+  (an organization without a connection and one that does not exist look the same),
+  `PasswordAllowed` (an owner keeps a password, so a provider that is down cannot lock
+  an organization out) and `SSOLogin`, which finds or creates the user, ties the
+  provider's subject and adds the membership in one transaction. An address that has an
+  account elsewhere is `ErrAccountExists`, not a takeover.
+  ([`4643d66`](https://github.com/RISHII7/pulse/commit/4643d66))
+- **Invitations** (`auth_store.go`): accepting an invitation as a new user is refused with
+  `ErrSSORequired` in an organization that requires single sign-on, because it would
+  create a password that does not open it.
+  ([`1974094`](https://github.com/RISHII7/pulse/commit/1974094))
+- **Statuses** (`handler.go`): `ErrTwoFactorOn` and `ErrAccountExists` are 409,
+  `ErrNoUser` and `ErrNoSSO` are 404, `ErrNoSecret` is 412, `ErrSSORequired` is 403, and
+  `ErrBadCode` and `ErrNotStashed` are 401.
+  ([`34f760c`](https://github.com/RISHII7/pulse/commit/34f760c))
+
+###### A development identity provider: [#47](https://github.com/RISHII7/pulse/pull/47) (`feature/dex-identity-provider`)
+
+Single sign-on needs a provider to sign in with. Dex plays a customer's, on this
+laptop.
+
+- **Its configuration** (`deploy/dex/config.yaml`): a pretend company, Acme, at
+  `http://localhost:5556/dex`, with its state in memory and no approval screen. Pulse is
+  a client of it with the ID `pulse`, a development secret and one allowed redirect, the
+  gateway's callback. Two people work there, `grace@acme.test` and `ada@acme.test`,
+  with a fixed user ID each, which is the subject Pulse will know them by.
+  ([`9a923e3`](https://github.com/RISHII7/pulse/commit/9a923e3))
+- **A `dex` service** (`docker-compose.yml`): the image `dexidp/dex:v2.46.1`, pinned,
+  with the configuration mounted read-only, port 5556 published, and a health check on
+  its own `/dex/healthz`.
+  ([`6885383`](https://github.com/RISHII7/pulse/commit/6885383))
+
+###### Second factor and single sign-on in the identity service: [#48](https://github.com/RISHII7/pulse/pull/48) (`feature/two-factor-and-sso-identity`)
+
+The identity service learns both ways in, besides a password.
+
+- **`pulse totp <secret>`** (`cmd/pulse`): prints the six digits an authenticator app would
+  show right now, so a second factor can be tried from a terminal. It brings
+  `github.com/pquerna/otp` into `go.mod`.
+  ([`d2b73e6`](https://github.com/RISHII7/pulse/commit/d2b73e6))
+- **The service** (`auth.proto`, `sso.proto`, `two_factor.go`, `sso.go`, `auth.go`): five
+  new calls on `AuthService`, all open to a caller with no permission, and a new
+  `SSOService` that requires `sso:manage`.
+    - **A second factor.** `EnrollTOTP` makes a secret and the `otpauth://` address for a QR
+      code, and `ConfirmTOTP` turns it on with a first code and returns ten recovery codes,
+      once. A code is right for the step it was made for and one step either side, and
+      only the first time. A `LogIn` with the right password and two-factor on answers
+      with a pending token, good for five minutes, and `FinishLogIn` turns it into a
+      session with six digits or a recovery code. Guesses at a code are counted on the
+      same limits as guesses at a password, and the organization is asked again whether it
+      still takes passwords.
+    - **Single sign-on.** `StartSSO` sends a browser to the organization's provider with a
+      state, a nonce and a PKCE challenge. `FinishSSO` spends the state, trades the code
+      for an ID token, verifies it, and only then reads the email, which the provider must
+      have verified. What a provider says goes to the log, and a caller hears "isn't
+      answering" or "doesn't check out".
+    - **The connection.** `GetConnection` never returns the client secret. `SetConnection`
+      refuses an issuer that is not `https` (except `localhost` in development), a role the
+      caller cannot give, and an address where nothing speaks OpenID Connect.
+      `RemoveConnection` makes passwords work again.
+    - **Wiring and dependencies.** `NewAuthHandler` takes a stash, `Mount` takes the SSO
+      handler, and `go.mod` gains `go-oidc`, `oauth2` and `go-jose`.
+  ([`67e2f4b`](https://github.com/RISHII7/pulse/commit/67e2f4b))
+- **Tests of the second factor**: the steps a code is right for, the whole life of a second
+  factor from secret to last recovery code, and the counting of guesses.
+  ([`217f41d`](https://github.com/RISHII7/pulse/commit/217f41d))
+- **Tests of single sign-on**, against a provider that lives in the test: seven ID tokens
+  that must each be refused, a first login and an account that follows its subject,
+  enforcement that logs everyone out but the owners, and what an owner may type.
+  ([`288b229`](https://github.com/RISHII7/pulse/commit/288b229))
+
+###### Second factor and single sign-on in the gateway: [#49](https://github.com/RISHII7/pulse/pull/49) (`feature/two-factor-and-sso-gateway`)
+
+The door a browser knocks on learns both ways in.
+
+- **A login in two steps** (`internal/gateway/auth.go`): when a password is right and the
+  account has a second factor, `POST /v1/login` answers `202` with
+  `{"second_factor": "totp", "pending_token": "..."}` and no cookie. `POST /v1/login/code`
+  takes the token and a code and sets the session cookie only when the code is right.
+  `POST /v1/two-factor` and `/confirm` turn two-factor on, for somebody logged in.
+  ([`fdf038c`](https://github.com/RISHII7/pulse/commit/fdf038c))
+- **Single sign-on** (`sso.go`, `gateway.go`, `cmd/gateway`): `GET`, `PUT` and `DELETE`
+  `/v1/sso` for an organization's connection, which never show the client secret.
+  `GET /v1/sso/{slug}/start` sends the browser to the provider and sets the `pulse_sso`
+  state cookie (`HttpOnly`, `SameSite=Lax`, `Secure` in production, path `/v1/sso/`, ten
+  minutes). `GET /v1/sso/callback` refuses with `403`, without asking identity, a browser
+  that has no cookie, another login's cookie or no state, and otherwise sets the session
+  cookie, clears the state cookie and moves on with `303` so that the code does not stay
+  in the address bar. Two small pages stand in for a frontend: the one where a login
+  begins and the one where it ends. `New` takes the `SSOServiceClient`.
+  Tests: `TestLoginInTwoSteps` and `TestSSOState`.
+  ([`c9e4ec1`](https://github.com/RISHII7/pulse/commit/c9e4ec1))
+- **`api/sso-login.sh`**: plays a browser through single sign-on with curl, and stops one
+  step before the callback, to do it by hand or to see it refused.
+  ([`2aa2ccc`](https://github.com/RISHII7/pulse/commit/2aa2ccc))
+- **`api/gateway.http`**: now tells the story of a second factor and of single sign-on.
+  ([`ddd2e2a`](https://github.com/RISHII7/pulse/commit/ddd2e2a))
 
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main

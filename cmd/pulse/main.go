@@ -1,5 +1,6 @@
-// Command pulse is a small tool for the people who run Pulse. Today it does one thing:
-// pulse token signs an internal token, for calling a service by hand.
+// Command pulse is a small tool for the people who run Pulse. pulse token signs an
+// internal token, for calling a service by hand. pulse totp prints the code that an
+// authenticator app would show right now.
 package main
 
 import (
@@ -7,7 +8,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
+	"time"
 	"uuid"
+
+	"github.com/pquerna/otp/totp"
 
 	"github.com/RISHII7/pulse/internal/platform/authn"
 )
@@ -20,12 +25,21 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) == 2 && args[0] == "totp" {
+		code, err := totp.GenerateCode(args[1], time.Now())
+		if err != nil {
+			return fmt.Errorf("totp: %w", err)
+		}
+		fmt.Println(code)
+		return nil
+	}
 	if len(args) == 0 || args[0] != "token" {
-		return errors.New("usage: pulse token -tenant <organization id> [-sub <who>]")
+		return errors.New("usage: pulse token -tenant <organization id> [-sub <who>] [-can <permissions>]")
 	}
 	flags := flag.NewFlagSet("token", flag.ContinueOnError)
 	org := flags.String("tenant", "", "the organization the token works for")
 	sub := flags.String("sub", "operator", "who the token says is calling")
+	can := flags.String("can", "", "the permissions the token carries, with commas between them")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -36,6 +50,9 @@ func run(args []string) error {
 		return fmt.Errorf("TOKEN_SIGNING_KEY: %w", err)
 	}
 	claims := authn.Claims{Subject: *sub}
+	if *can != "" {
+		claims.Permissions = strings.Split(*can, ",")
+	}
 	if *org != "" {
 		if claims.Tenant, err = uuid.Parse(*org); err != nil {
 			return fmt.Errorf("-tenant: %w", err)

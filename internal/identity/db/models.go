@@ -10,12 +10,33 @@ import (
 	"uuid"
 )
 
+type EmailToken struct {
+	TokenHash []byte
+	UserID    uuid.UUID
+	Purpose   string
+	ExpiresAt time.Time
+}
+
+type Invitation struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	Email     string
+	Role      *string
+	RoleID    *uuid.UUID
+	TokenHash []byte
+	InvitedBy uuid.UUID
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
 type Member struct {
 	ID        uuid.UUID
 	TenantID  uuid.UUID
 	Email     string
-	Role      string
+	Role      *string
 	CreatedAt time.Time
+	UserID    *uuid.UUID
+	RoleID    *uuid.UUID
 }
 
 type Organization struct {
@@ -23,4 +44,62 @@ type Organization struct {
 	Name      string
 	Slug      string
 	CreatedAt time.Time
+}
+
+type RecoveryCode struct {
+	CodeHash []byte
+	UserID   uuid.UUID
+}
+
+type Role struct {
+	ID          uuid.UUID
+	TenantID    uuid.UUID
+	Name        string
+	Permissions []string
+	CreatedAt   time.Time
+}
+
+type Session struct {
+	TokenHash      []byte
+	UserID         uuid.UUID
+	OrganizationID uuid.UUID
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+}
+
+type SsoConnection struct {
+	ID            uuid.UUID
+	TenantID      uuid.UUID
+	Issuer        string
+	ClientID      string
+	ClientSecret  string
+	DefaultRole   *string
+	DefaultRoleID *uuid.UUID
+	Enforced      bool
+	CreatedAt     time.Time
+}
+
+type SsoIdentity struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	Issuer    string
+	Subject   string
+	UserID    uuid.UUID
+	CreatedAt time.Time
+}
+
+type TotpSecret struct {
+	UserID      uuid.UUID
+	Secret      string
+	ConfirmedAt *time.Time
+	LastStep    int64
+	CreatedAt   time.Time
+}
+
+type User struct {
+	ID           uuid.UUID
+	Email        string
+	PasswordHash string
+	VerifiedAt   *time.Time
+	CreatedAt    time.Time
 }

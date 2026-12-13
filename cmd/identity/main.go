@@ -9,10 +9,12 @@ import (
 	"syscall"
 
 	"github.com/RISHII7/pulse/internal/identity"
+	"github.com/RISHII7/pulse/internal/identity/password"
 	"github.com/RISHII7/pulse/internal/platform/authn"
 	"github.com/RISHII7/pulse/internal/platform/config"
 	"github.com/RISHII7/pulse/internal/platform/logs"
 	"github.com/RISHII7/pulse/internal/platform/postgres"
+	"github.com/RISHII7/pulse/internal/platform/redis"
 	"github.com/RISHII7/pulse/internal/platform/rpc"
 	"github.com/RISHII7/pulse/internal/platform/server"
 )
@@ -25,7 +27,8 @@ func main() {
 }
 
 func run() error {
-	cfg, err := config.Load("identity", ":8081", os.Getenv, config.Database, config.JWKS)
+	cfg, err := config.Load("identity", ":8081", os.Getenv,
+		config.Database, config.JWKS, config.Redis, config.Mail)
 	if err != nil {
 		return err
 	}
@@ -40,10 +43,25 @@ func run() error {
 	}
 	defer db.Close()
 
+	rdb, err := redis.Open(ctx, cfg.RedisURL)
+	if err != nil {
+		return err
+	}
+	defer rdb.Close()
+
 	srv := server.New(log)
 	srv.AddCheck("postgres", db.Ping)
 	store := identity.NewPostgresStore(db)
+	// Four hashes at once is 256 MiB at most, however many people log in.
+	hasher := password.New(password.Default, 4)
+	mailer := identity.NewSMTPMailer(cfg.SMTPAddr, cfg.MailFrom)
+	limits := identity.NewThrottle(rdb, log)
+	stash := identity.NewStash(rdb)
+	auth := identity.NewAuthHandler(store, hasher, limits, stash, mailer, log, cfg.PublicURL)
 	tokens := authn.NewVerifier(authn.NewRemote(cfg.JWKSURL, log))
-	identity.Mount(srv, store, store, rpc.HandlerOptions(log, tokens))
+	members := identity.NewMemberHandler(store, mailer, log, cfg.PublicURL)
+	roles := identity.NewRoleHandler(store)
+	sso := identity.NewSSOHandler(auth, cfg.Env == "dev")
+	identity.Mount(srv, store, members, roles, auth, sso, rpc.HandlerOptions(log, tokens))
 	return srv.Run(ctx, cfg.HTTPAddr, cfg.ShutdownTimeout)
 }
