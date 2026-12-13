@@ -961,7 +961,7 @@ feature becomes something a browser can use.
   password and an unknown email answered alike, and a password reset.
   ([`9a23d94`](https://github.com/RISHII7/pulse/commit/9a23d94))
 
-##### Teams, Roles and Permissions (`feature/teams-roles-and-permissions`)
+##### Teams, Roles and Permissions: [#43](https://github.com/RISHII7/pulse/pull/43) (`feature/teams-roles-and-permissions`)
 
 A team is more than a list of members. Every call now says in its own contract who
 may make it, one place in the server kit enforces that, and a person gets what their
