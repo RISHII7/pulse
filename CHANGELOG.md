@@ -725,4 +725,240 @@ A tool for the people who run Pulse.
   lists none, and a token with no tenant answers `permission_denied`.
   ([`201cb5c`](https://github.com/RISHII7/pulse/commit/201cb5c))
 
+#### Identity and Access epic (`epic/identity-and-access`)
+
+Who a person is, and what they may do. This epic turns identity from a list of
+organizations and members into a service people can sign up to and log in with:
+accounts, sessions, passwords, and the cookie the gateway trusts. It starts from
+`develop`, which already holds the Foundations epic. Each feature below is recorded
+with its own pull request and commit links.
+
+##### Sign-up and Sessions: [#38](https://github.com/RISHII7/pulse/pull/38) (`feature/sign-up-and-sessions`)
+
+A person can create an account, prove their email address, log in, stay logged in
+with a cookie, log out and reset a forgotten password. The gateway decides the
+tenant from the session and from nothing else. It is built from sub-features, each
+recorded below with its own pull request and commit links.
+
+###### Users, sessions and email links: [#31](https://github.com/RISHII7/pulse/pull/31) (`feature/users-sessions-and-email-links`)
+
+The three tables an account stands on, the queries over them, and nothing that
+calls those queries yet.
+
+- **`users`** (migration `00004_users.sql`): `id` (UUIDv7), `email`, `password_hash`,
+  `verified_at` (null until the address is proved) and `created_at`. A unique index
+  on `lower(email)` makes `Ada@Acme.test` and `ada@acme.test` one person, enforced by
+  the database. There is no `tenant_id` and no row policy: a person is not one
+  organization's row. `members` gains a nullable `user_id` that references `users`
+  (`ON DELETE CASCADE`, indexed), so a member added by email, who has not signed
+  up, stays valid with no backfill. Its Down section drops the column, then the
+  table.
+  ([`03a7925`](https://github.com/RISHII7/pulse/commit/03a7925))
+- **`sessions`** (`00005_sessions.sql`): one login, working in one organization.
+  Keyed by `token_hash`, the SHA-256 of the token, because the token itself is never
+  stored and a leaked table has nothing to replay. Holds `user_id`,
+  `organization_id`, `created_at` and `expires_at`, both references `ON DELETE
+  CASCADE`, with an index on `user_id` so ending every session of a user is a seek.
+  No tenant policy, since a session is how the tenant is found.
+  ([`14230a8`](https://github.com/RISHII7/pulse/commit/14230a8))
+- **`email_tokens`** (`00006_email_tokens.sql`): one table for the links we email,
+  hashed like a session token. `purpose` is checked to be `verify` or `reset`, so a
+  link made for one cannot do the other. There is no `used_at`: using a link deletes
+  it.
+  ([`99ac6e6`](https://github.com/RISHII7/pulse/commit/99ac6e6))
+- **Queries and generated code** (`queries/auth.sql`): `CreateUser`,
+  `GetUserByEmail`, `SetPasswordHash`, `GetOrganizationBySlug`, `AddOwner`,
+  `IsMember`, `CreateSession`, `GetSession`, `DeleteSession`, `DeleteUserSessions`,
+  `CreateEmailToken`, `UseEmailToken` and `MarkVerified`. `GetSession` joins the
+  user and drops expired rows in the query, and `UseEmailToken` is a
+  `DELETE ... RETURNING`, so a link works once even when clicked twice at the same
+  instant. `sqlc.yaml` maps nullable `uuid` to `*uuid.UUID` and nullable
+  `timestamptz` to `*time.Time`. `identity.Member` gains `UserID`, because the store
+  converts the generated row straight into it. `sqlc diff` is clean.
+  ([`22756ce`](https://github.com/RISHII7/pulse/commit/22756ce))
+
+###### Passwords, with argon2id: [#32](https://github.com/RISHII7/pulse/pull/32) (`feature/argon2id-passwords`)
+
+A password becomes something we may store, in one small package.
+
+- **`internal/identity/password`**: `Hasher` with `Hash`, `Verify` and
+  `NeedsRehash`. Hashes are argon2id with a new 16-byte salt each time and a 32-byte
+  key, written in the standard encoded form
+  `$argon2id$v=19$m=65536,t=3,p=4$salt$key`. The cost and salt live in the string, so
+  `Verify` uses the parameters the hash was made with, compares in constant time,
+  and a later rise in cost breaks no old hash. `NeedsRehash` lets a login upgrade a
+  hash made with other parameters. Anything that is not one of our hashes, such as
+  another algorithm, zero passes or a bad salt, is `ErrMalformed`, so a corrupt row
+  is not mistaken for a wrong password. `Default` is the second set RFC 9106
+  recommends: 64 MiB, 3 passes, 4 threads.
+  To keep memory bounded, a hasher holds one slot per hash allowed to run. A caller
+  takes a slot before hashing, and one whose context ends while it waits gives up
+  without taking the memory, so the cost is at most `atOnce` times 64 MiB however
+  many people log in. Adds `golang.org/x/crypto` and, indirectly, `golang.org/x/sys`.
+  ([`1497532`](https://github.com/RISHII7/pulse/commit/1497532))
+- **Tests and a benchmark**: the encoded prefix, a fresh salt for the same password,
+  seven `Verify` cases (right, wrong, empty, tampered key, and three strings that
+  are not our hashes), an old hash that still verifies and asks to be rehashed, and
+  a full hasher that makes a caller give up when its time runs out. One hash with
+  the shipped parameters takes about 30 ms on the development machine.
+  ([`0a139c3`](https://github.com/RISHII7/pulse/commit/0a139c3))
+
+###### Redis and mail infrastructure: [#33](https://github.com/RISHII7/pulse/pull/33) (`feature/redis-and-mail-infrastructure`)
+
+The shared plumbing identity needs to count logins and send email. Nothing uses it
+yet.
+
+- **Settings, each behind its own need**: `REDIS_URL`, `SMTP_ADDR`, `MAIL_FROM` and
+  `PUBLIC_URL`, asked for only by a service that lists `config.Redis` or
+  `config.Mail`. On a laptop they default to what Compose runs
+  (`redis://localhost:6379`, `localhost:1025`, `hello@pulse.test`,
+  `http://localhost:8080`). In prod nothing is guessed: a missing `REDIS_URL`, or any
+  of the three mail values, stops the service from starting, and the mail message
+  names all three because they only make sense together. `PUBLIC_URL` is the
+  address of the gateway, where the links in emails point. `TestLoadNeeds` covers
+  the prod case.
+  ([`d910c7d`](https://github.com/RISHII7/pulse/commit/d910c7d))
+- **`internal/platform/redis`**: `Open(ctx, url)` parses a `redis://` URL, connects
+  with `go-redis` and pings before returning, closing the client on failure, so a
+  service whose counters are down does not start and quietly stop counting. Adds
+  `github.com/redis/go-redis/v9` and, indirectly, `cespare/xxhash` and
+  `go.uber.org/atomic`.
+  ([`10542b5`](https://github.com/RISHII7/pulse/commit/10542b5))
+- **`redistest`**: `Open(t)` gives a test the Compose Redis, and skips with a reason
+  when there is none, like `pgtest` does for Postgres.
+  ([`929c200`](https://github.com/RISHII7/pulse/commit/929c200))
+- **Compose**: `redis:8.12.0-alpine` with snapshots and the append-only file off, so
+  it writes nothing to disk and a restart zeroes counters that only ever expire, with
+  a `redis-cli ping` healthcheck. `axllent/mailpit:v1.34.1`, a mail server that
+  delivers nothing, with SMTP on 1025 and the inbox, a web page and an API, on 8025.
+  Both images are pinned to exact tags.
+  ([`c2174a8`](https://github.com/RISHII7/pulse/commit/c2174a8))
+
+###### Login throttle: [#34](https://github.com/RISHII7/pulse/pull/34) (`feature/login-throttle`)
+
+Wrong guesses are counted where every copy of identity can see them. Nothing calls
+it yet.
+
+- **`Throttle`** (`internal/identity/throttle.go`): `Attempt(ctx, email, address)`
+  counts one attempt against the email and against the address and returns how long
+  to wait, or zero. `Forgive(ctx, email)` forgets an email's attempts after a good
+  login. The limits are 5 per account and 20 per address in a 15 minute window. The
+  address limit is higher because an office can share one address, and it catches a
+  guesser rotating through accounts. A count is one `MULTI/EXEC` of `INCR`,
+  `EXPIRE NX` and `PTTL`, so no attempt slips in between, and the window starts at
+  the first attempt and is never extended: nobody is locked out longer than 15
+  minutes from the first guess. Only a success forgives, and only the email's count.
+  When Redis is down the throttle is off and says so in the log, because each guess
+  still costs a full hash and a Redis outage should not become a login outage. A
+  known trade-off: anybody can lock a known address out for up to 15 minutes.
+  ([`8283324`](https://github.com/RISHII7/pulse/commit/8283324))
+- **Tests** against the real Compose Redis: five attempts are allowed and the sixth
+  waits about the whole window, another address does not give the account more
+  guesses, `Forgive` resets it, and the 21st attempt from one address waits. With the
+  client closed, six attempts all go through. No key is left behind.
+  ([`5d1608f`](https://github.com/RISHII7/pulse/commit/5d1608f))
+
+###### Email sending: [#35](https://github.com/RISHII7/pulse/pull/35) (`feature/email-sending`)
+
+Identity can send a message with a link in it. Nothing calls it yet.
+
+- **`Mailer`, `SMTPMailer` and two messages** (`internal/identity/mail.go`): `Mailer`
+  is a one-method interface, so a notification service can take sending over later
+  and only this file changes. `SMTPMailer` dials with the caller's context and puts
+  its deadline on the connection, so a slow mail server cannot hold a request longer
+  than the request's own time, and sends one UTF-8 HTML message through
+  `net/smtp`, wrapping every failure as `mail: ...`. On a laptop it talks to Mailpit.
+  It has no authentication and no TLS, so a real provider needs those added, or
+  another `Mailer`, before prod can send. `verifyEmail` ("Welcome to Pulse") and
+  `resetEmail` ("Reset your password") take the link and return the HTML. They say
+  the confirmation link works once for 24 hours and the reset link once for one
+  hour, the lifetimes the tokens are given.
+  ([`787deea`](https://github.com/RISHII7/pulse/commit/787deea))
+
+###### Sign-up and login in identity: [#36](https://github.com/RISHII7/pulse/pull/36) (`feature/identity-sign-up-and-login`)
+
+Identity can say who a person is. It serves a new contract, `AuthService`, on top of
+everything the earlier sub-features added.
+
+- **The contract** (`proto/pulse/identity/v1/auth.proto`): `SignUp`, `LogIn`, `LogOut`,
+  `LookupSession`, `VerifyEmail`, `RequestPasswordReset` and `ResetPassword`, and a
+  `Session` message that carries the token once, when the session is made. A login
+  names its organization by slug and carries the client's address, because failed
+  logins are counted against both. The gateway is the only caller. `buf lint` and
+  `buf breaking` are clean.
+  ([`42bb0ff`](https://github.com/RISHII7/pulse/commit/42bb0ff))
+- **Storage** (`auth_store.go`): `SignUp` writes the user, the organization and the
+  owner membership in one transaction, running as the tenant it creates because
+  `members` is behind the row policy, and tells a taken email from a taken slug by the
+  constraint's name. `MemberOf` answers an unknown organization and a non-member the
+  same way. `Session` ignores an expired session. `VerifyEmail` and `ResetPassword`
+  each use up their link and make their change in one transaction. A reset also ends
+  every session of the user and marks the address verified, because the link came out
+  of their inbox.
+  ([`7520213`](https://github.com/RISHII7/pulse/commit/7520213))
+- **Shared validation and error codes** (`handler.go`): `validOrganization` is used by
+  `CreateOrganization` and by sign-up, so both refuse the same names with the same
+  words. `ErrEmailTaken` is `already_exists`. A session that is gone and a link that
+  is used, expired or never ours are both `not_found`.
+  ([`77ff998`](https://github.com/RISHII7/pulse/commit/77ff998))
+- **`AuthHandler`, the generated code and the wiring**: sign-up needs an email that
+  parses as a bare address (stored in lower case), a password of 12 to 128 characters
+  and a valid organization, sends a verification email whose link works once for 24
+  hours, and logs the new user in. Login gives one answer to every failure, "wrong
+  email, password or organization", verifies a decoy hash for unknown emails so they
+  take as long, refuses anything longer than a real email or password before it is
+  counted or hashed, counts each attempt first and answers `resource_exhausted` with a
+  `Retry-After` when there are too many, forgives the email's count on success,
+  rehashes a password made with older parameters, and starts a session of seven days.
+  A reset request is answered at once and the same for every email, and the work of
+  finding the user and sending the message happens afterwards, so its timing says
+  nothing. The reset link works once for one hour and leads to
+  `PUBLIC_URL/reset-password`. Tokens are random (130 bits) and only their SHA-256 is
+  kept. `Mount` takes the handler and serves `AuthService` behind the same token
+  check, and `TestEveryCallNeedsAToken` now covers eleven calls. `cmd/identity` asks
+  for the Redis and Mail needs, and builds a hasher that allows four hashes at once,
+  256 MiB at most. The generated code and the mount are one commit because the token
+  test fails for any generated call that nothing serves.
+  ([`f59dc51`](https://github.com/RISHII7/pulse/commit/f59dc51))
+- **Tests**, on the real Postgres with a cheap hasher, a limiter that never waits and
+  an outbox for mail: all-or-nothing sign-up, six login cases that all fail the same
+  way, rehash on login, sessions (a hash that is useless as a token, expiry, logout
+  twice), a verification link that works once, and a reset that works once, is
+  answered the same for an unknown address, and ends the old sessions.
+  ([`22de6e5`](https://github.com/RISHII7/pulse/commit/22de6e5))
+
+###### Gateway sessions: [#37](https://github.com/RISHII7/pulse/pull/37) (`feature/gateway-sessions`)
+
+The gateway stops trusting the URL and starts trusting a session cookie, and the
+feature becomes something a browser can use.
+
+- **The caller on the log line** (`internal/platform/rpc`): the kit's log line gains
+  the verified token's subject, read with `authn.From`, so a line reads who as well as
+  which tenant and which request. It is an ID, never an email or a name.
+  ([`3bb10c0`](https://github.com/RISHII7/pulse/commit/3bb10c0))
+- **More statuses**: `unauthenticated` is 401, `permission_denied` is 403 and
+  `resource_exhausted` is 429, and a `Retry-After` that a service attaches is copied
+  to the response, so a throttled client is told how long to wait.
+  ([`1737ae8`](https://github.com/RISHII7/pulse/commit/1737ae8))
+- **Routes, session middleware and the cookie**: `POST /v1/signup`, `/v1/login` and
+  `/v1/logout`, `GET /v1/verify-email`, `POST /v1/password-reset` and
+  `/v1/password-reset/confirm` run before a session. `GET /v1/me`, `GET /v1/members`
+  and `POST /v1/members` run with one, and adding a member needs a confirmed email.
+  `identify` reads the cookie, asks identity whose session it is, and signs a token
+  that names that user and that session's organization. It never reads the URL or the
+  body for the tenant, and it is still the only place that decides it. The session
+  token goes out in a cookie and nowhere else: `HttpOnly`, `SameSite=Lax`, `Path=/`,
+  and in prod also `Secure` and named `__Host-pulse_session`, which the browser
+  enforces. Everything sits behind `http.NewCrossOriginProtection`, so a request from
+  another site that changes something is refused with 403. A reset request is
+  answered 202 for every email, and a confirmed reset is 204. The gateway tests are
+  rewritten around the new routes. **Removed:** the four `/v1/organizations` routes
+  and the gateway's organization client. An organization is made by signing up, and
+  identity still serves that contract.
+  ([`e04e44e`](https://github.com/RISHII7/pulse/commit/e04e44e))
+- **`api/gateway.http`** rewritten for the new routes: Ada signs up, two tenants each
+  see only their own members, a cross-site post is refused, logout and login, a wrong
+  password and an unknown email answered alike, and a password reset.
+  ([`9a23d94`](https://github.com/RISHII7/pulse/commit/9a23d94))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
