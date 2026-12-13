@@ -927,4 +927,38 @@ everything the earlier sub-features added.
   answered the same for an unknown address, and ends the old sessions.
   ([`22de6e5`](https://github.com/RISHII7/pulse/commit/22de6e5))
 
+###### Gateway sessions: [#37](https://github.com/RISHII7/pulse/pull/37) (`feature/gateway-sessions`)
+
+The gateway stops trusting the URL and starts trusting a session cookie, and the
+feature becomes something a browser can use.
+
+- **The caller on the log line** (`internal/platform/rpc`): the kit's log line gains
+  the verified token's subject, read with `authn.From`, so a line reads who as well as
+  which tenant and which request. It is an ID, never an email or a name.
+  ([`3bb10c0`](https://github.com/RISHII7/pulse/commit/3bb10c0))
+- **More statuses**: `unauthenticated` is 401, `permission_denied` is 403 and
+  `resource_exhausted` is 429, and a `Retry-After` that a service attaches is copied
+  to the response, so a throttled client is told how long to wait.
+  ([`1737ae8`](https://github.com/RISHII7/pulse/commit/1737ae8))
+- **Routes, session middleware and the cookie**: `POST /v1/signup`, `/v1/login` and
+  `/v1/logout`, `GET /v1/verify-email`, `POST /v1/password-reset` and
+  `/v1/password-reset/confirm` run before a session. `GET /v1/me`, `GET /v1/members`
+  and `POST /v1/members` run with one, and adding a member needs a confirmed email.
+  `identify` reads the cookie, asks identity whose session it is, and signs a token
+  that names that user and that session's organization. It never reads the URL or the
+  body for the tenant, and it is still the only place that decides it. The session
+  token goes out in a cookie and nowhere else: `HttpOnly`, `SameSite=Lax`, `Path=/`,
+  and in prod also `Secure` and named `__Host-pulse_session`, which the browser
+  enforces. Everything sits behind `http.NewCrossOriginProtection`, so a request from
+  another site that changes something is refused with 403. A reset request is
+  answered 202 for every email, and a confirmed reset is 204. The gateway tests are
+  rewritten around the new routes. **Removed:** the four `/v1/organizations` routes
+  and the gateway's organization client. An organization is made by signing up, and
+  identity still serves that contract.
+  ([`e04e44e`](https://github.com/RISHII7/pulse/commit/e04e44e))
+- **`api/gateway.http`** rewritten for the new routes: Ada signs up, two tenants each
+  see only their own members, a cross-site post is refused, logout and login, a wrong
+  password and an unknown email answered alike, and a password reset.
+  ([`9a23d94`](https://github.com/RISHII7/pulse/commit/9a23d94))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
