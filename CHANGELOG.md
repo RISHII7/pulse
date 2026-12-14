@@ -1467,4 +1467,197 @@ The service on the other end, and the first consumer.
   service and the mail server away.
   ([`3bd1272`](https://github.com/RISHII7/pulse/commit/3bd1272))
 
+##### Monitors and Checks: [#68](https://github.com/RISHII7/pulse/pull/68) (`feature/monitors-and-checks`)
+
+The product itself. An organization gives Pulse the address of something it runs, and Pulse
+visits it and says whether it is up, and where the time went. A check is one visit: it
+records the status code, why it failed in words a customer can read, the address that was
+really connected to, and five durations (DNS, connect, TLS, first byte and total). A
+monitor keeps what its latest check found, and when that changes, down or back up, an event
+is added in the same transaction. Pulse sends requests to addresses that somebody else
+chose, so every connection goes through a guard that only opens public addresses. Checks
+run when somebody asks for one: nothing runs them on a schedule yet. It is built from
+sub-features, each recorded below with its own pull request and commit links.
+
+###### The monitor contract: [#59](https://github.com/RISHII7/pulse/pull/59) (`feature/monitor-contract`)
+
+What the product says and what it is asked, written down before any of it runs.
+Nothing imports it yet.
+
+- **The events** (`proto/pulse/monitor/v1/events.proto`): `MonitorDown` (monitor ID, name,
+  why, when it was checked) for a monitor that a check found down when it was not down
+  before, and `MonitorUp` for one that answers again. Neither carries the monitor's URL:
+  an address can have a key in it, and an event may stay in the stream for 30 days.
+  ([`8cb7711`](https://github.com/RISHII7/pulse/commit/8cb7711))
+- **`MonitorService`** (`proto/pulse/monitor/v1/monitors.proto`): `Monitor` and `Check`
+  messages and nine calls. Create, update, pause, resume and delete a monitor, and `RunCheck`
+  need `monitors:write`. Get, list and `ListChecks` need `monitors:read`. `RunCheck` needs the
+  write permission because it makes Pulse send a request. `ListChecks` takes a limit: 20 when
+  it is zero, and never more than 100. Both permissions were already in the catalog.
+  ([`f6a794a`](https://github.com/RISHII7/pulse/commit/f6a794a))
+- **The subjects** (`internal/platform/events`): `pulse.monitor.monitor.down` and
+  `pulse.monitor.monitor.up`.
+  ([`32bce15`](https://github.com/RISHII7/pulse/commit/32bce15))
+
+###### A guard on outgoing connections: [#60](https://github.com/RISHII7/pulse/pull/60) (`feature/egress-guard`)
+
+The rule that stops a customer from using Pulse to reach what is inside its network.
+Nothing uses it yet.
+
+- **The guard** (`internal/platform/egress`): a `net.Dialer` hook that refuses a connection
+  unless its address is public, whatever name it came from. It runs after the name is
+  resolved and before the first packet leaves, so it also catches a name that resolves to an
+  internal address, a name that changes its answer between two lookups, and a redirect. The
+  ranges that are not the public internet each have a name (loopback, private, link-local,
+  carrier-grade NAT and the rest), so a refusal says what the address is. IPv4 inside IPv6 is
+  unmapped first, and the IPv6 ranges that carry an IPv4 address are refused whole. An
+  allowance is one address and one port, for a laptop, and is empty by default.
+  ([`8cdd2f4`](https://github.com/RISHII7/pulse/commit/8cdd2f4))
+- **Tests** (`egress_test.go`): 33 addresses on both sides of the boundaries, the allowance and
+  its neighbours, DNS rebinding against a real name server that changes its answer, and the
+  hook's refusal of anything that is not an IP and a port.
+  ([`677a27a`](https://github.com/RISHII7/pulse/commit/677a27a))
+
+###### Settings for the product, and a call that can wait longer: [#61](https://github.com/RISHII7/pulse/pull/61) (`feature/platform-for-monitors`)
+
+Two shared pieces that the product needs. Nothing reads or calls them yet.
+
+- **`MONITOR_URL` and `EGRESS_ALLOW`** (`internal/platform/config`): `config.Monitor` is a
+  new Need, so a service that talks to monitor must have `MONITOR_URL` in prod, and in dev it
+  defaults to `http://localhost:8082`. `EGRESS_ALLOW` is the allowance for the egress guard:
+  exact addresses with ports, parsed into `Config.EgressAllow`, and empty by default. A name,
+  a bare IP, a range or `*` is an error. Prod refuses it, whichever service reads it.
+  ([`dddf986`](https://github.com/RISHII7/pulse/commit/dddf986))
+- **`rpc.WithTimeout`** (`internal/platform/rpc`): one call can ask for more than the two
+  seconds every call gets. It is a context value, so the next call on the same client is back
+  to the default, and a caller with less time left keeps its own deadline. A check by hand
+  will use it, since it waits on a customer's server.
+  ([`624c992`](https://github.com/RISHII7/pulse/commit/624c992))
+
+###### A database for the product: [#62](https://github.com/RISHII7/pulse/pull/62) (`feature/monitor-database`)
+
+Where monitors and what was found about them are kept. Nothing connects to it yet.
+
+- **A database of its own** (`deploy/postgres/init.sql`): `monitor_owner` owns it and runs
+  migrations, `monitor_app` owns nothing and runs the service, default privileges give the
+  app role the rows of whatever the owner creates, and nobody else may connect. It runs only
+  on a new Postgres volume. Checked on a throwaway container.
+  ([`1ec9cd5`](https://github.com/RISHII7/pulse/commit/1ec9cd5))
+- **The schema** (`internal/monitor/migrations`): `monitors`, with the settings and what the
+  latest check found, `check_results`, one row per visit with a status, a reason and five
+  durations in microseconds, and an `outbox` like identity's. Row-level security is enabled
+  and forced on the first two. A result belongs to a monitor of the same tenant and goes
+  when it goes. Applied, taken down and applied again with no error.
+  ([`c4f2d45`](https://github.com/RISHII7/pulse/commit/c4f2d45))
+- **`cmd/migrate monitor`**: the migrations are compiled into the binary, and `make migrate`
+  now runs `identity notify monitor`. Run with goose against a scratch database.
+  ([`a1ac29a`](https://github.com/RISHII7/pulse/commit/a1ac29a))
+- **Identity's generated models** (`internal/identity/db/models.go`): the `Outbox` struct that
+  `sqlc diff` had been reporting as missing since identity's outbox arrived.
+  ([`43d670e`](https://github.com/RISHII7/pulse/commit/43d670e))
+- **Queries** (`internal/monitor/queries`, `internal/monitor/db`): ten, each naming the
+  tenant, with the Go that `sqlc` generates from them. `LockMonitor` takes a row lock, so two
+  checks of one monitor take turns. `sqlc.yaml` has a second database, and `sqlc diff` is
+  clean for both.
+  ([`3d32687`](https://github.com/RISHII7/pulse/commit/3d32687))
+
+###### The probe: [#63](https://github.com/RISHII7/pulse/pull/63) (`feature/check-probe`)
+
+One visit to a customer's address, and what it found. Nothing calls it yet.
+
+- **The probe** (`internal/monitor/probe`): a `Prober` takes a `Target` (URL, timeout, the
+  status that counts as up) and always returns a `Result`: up or down, the status code, why
+  in words a customer can read, the address really connected to, and DNS, connect, TLS,
+  first-byte and total durations. Every connection goes through the egress guard, redirects
+  included. It opens a new connection for every visit, uses no proxy and no cookies, verifies
+  certificates, follows at most three redirects and reads at most 1 MiB of the body, which it
+  throws away. A timeout says what it was waiting for.
+  ([`5f73a5c`](https://github.com/RISHII7/pulse/commit/5f73a5c))
+- **Tests** (`probe_test.go`): an up visit and its timings, a certificate nobody trusts, the
+  status rule, a timeout, a body that never ends, and four redirects, one of them to an
+  internal server that must not be reached. `TestRefused` fails on Windows: that system does
+  not resolve four of its seven spellings of 127.0.0.1 (`127.1`, `2130706433`, `0x7f.0.0.1`
+  and `0`), so they come back as a failed lookup and not as `refused: `. Nothing is visited.
+  ([`187ce25`](https://github.com/RISHII7/pulse/commit/187ce25))
+
+###### Monitors: create, read, change, pause and delete: [#64](https://github.com/RISHII7/pulse/pull/64) (`feature/monitors-crud`)
+
+Seven of the nine calls of `MonitorService`. Nothing mounts them yet.
+
+- **Monitors** (`internal/monitor`): a `Monitor` and its `Settings`, with the rules in one
+  function. A name of 1 to 100 characters, an `http` or `https` address with a host and no
+  user name or password in it, an interval from 30 seconds to a day and a timeout from 1 to 20
+  seconds, with defaults of a minute and ten seconds, and an expected status that is zero or
+  100 to 599. A store keeps them in a transaction for the caller's tenant, and a monitor of
+  another tenant is not found, which is the answer for one that does not exist, too. The
+  handlers check each request and give an error the code a caller can act on.
+  `monitor.go`, `store.go` and `handler.go` are one commit, because they cannot compile apart.
+  ([`658e0f1`](https://github.com/RISHII7/pulse/commit/658e0f1))
+- **Tests** (`monitor_test.go`): 17 cases for the rules, among them a 101-character name, a
+  password in an address, an interval that is too short and one that is too long, and what is
+  stored when the input is untidy.
+  ([`7a08de7`](https://github.com/RISHII7/pulse/commit/7a08de7))
+
+###### Checks, and the monitor service: [#65](https://github.com/RISHII7/pulse/pull/65) (`feature/monitor-checks-and-service`)
+
+The service, complete, and the program that runs it. Nothing calls it yet.
+
+- **Checks** (`internal/monitor/checks.go`): `RunCheck` visits a monitor's address with the
+  probe and stores what it found, and `ListChecks` returns the latest ones, newest first, 20
+  by default and never more than 100. `Store.Record` does four things in one transaction: it
+  locks the monitor, adds the result, sets the monitor's status, and adds an event to the
+  outbox when that status changed. No transaction is open while the visit waits. A late result
+  is kept and changes nothing. `MonitorDown` is added when a check finds a monitor down that
+  was not down before, and `MonitorUp` when it finds a down one up. A first check that finds
+  all well, and a second down in a row, add nothing.
+  ([`daa36a1`](https://github.com/RISHII7/pulse/commit/daa36a1))
+- **`Mount`** (`internal/monitor/service.go`): the nine routes of `MonitorService`, behind the
+  options the caller gives it.
+  ([`c427489`](https://github.com/RISHII7/pulse/commit/c427489))
+- **Tests** (`handler_test.go`), against the Compose Postgres as `monitor_app`: a monitor's
+  lifecycle, with a second tenant failing every call on the first's monitor, a check by hand
+  against a site that is up, then down, and then an address inside our network, the events,
+  a late result, tenant isolation for both tables, a token on every call, and every call with
+  every role. They are skipped when nothing listens on `localhost:5432`.
+  ([`42975e7`](https://github.com/RISHII7/pulse/commit/42975e7))
+- **`cmd/monitor`**: listens on `:8082`, reads `config.Database`, `config.JWKS` and
+  `config.NATS`, makes the egress guard from `EGRESS_ALLOW` and logs a warning for each
+  address in it, and runs the outbox relay as background work. It has a readiness check for
+  Postgres and none for NATS, as identity.
+  ([`e381724`](https://github.com/RISHII7/pulse/commit/e381724))
+
+###### Monitors and checks on the public API: [#66](https://github.com/RISHII7/pulse/pull/66) (`feature/monitors-through-the-gateway`)
+
+How a customer reaches the product.
+
+- **Nine routes** (`internal/gateway/monitors.go`, `checks.go`): `GET` and `POST /v1/monitors`,
+  `GET`, `PUT` and `DELETE /v1/monitors/{id}`, `POST` `/pause` and `/resume`, and `GET` and
+  `POST /v1/monitors/{id}/checks`. All are behind the session check. The gateway signs a token
+  for the monitor service that carries the session's tenant, user and permissions, so a body
+  cannot name another tenant, and one that tries is a 400. The service's refusals come back
+  with the same status and the same words. A check's durations are in milliseconds, with the
+  microseconds behind the point. A check by hand gets 25 seconds through
+  `rpc.WithTimeout`, and every other call keeps two. `gateway.New` takes a monitor client, and
+  `cmd/gateway` asks for `config.Monitor`, so it needs `MONITOR_URL` in prod. These files
+  change together, because none compiles without the others.
+  ([`4f92c6b`](https://github.com/RISHII7/pulse/commit/4f92c6b))
+- **Tests** (`monitors_test.go`): a request with no session never reaches the service, the
+  token it gets carries the session's tenant, a body naming a tenant is refused, a 403 and a
+  404 from the service come back as such, and a check's durations are in milliseconds.
+  ([`0287169`](https://github.com/RISHII7/pulse/commit/0287169))
+
+###### Trying it by hand: [#67](https://github.com/RISHII7/pulse/pull/67) (`feature/try-monitors-by-hand`)
+
+- **`pulse target`** (`cmd/pulse/target.go`): a small site for checks to visit on a laptop, on
+  `127.0.0.1:9900` or the address given with `-addr`. `/ok` answers 200, `/slow` answers after
+  `?wait=` and after three seconds when it does not say, `/broken` answers 500, `/moved`
+  redirects to a page of the same site, and `/inside` redirects to identity's port, which the
+  guard must refuse. Started on a spare port and visited with curl.
+  ([`c779088`](https://github.com/RISHII7/pulse/commit/c779088))
+- **`api/gateway.http`**: now tells the story of monitors and checks, in place of the events
+  story, whose five requests are gone from the file. Ada has her shop watched, Globex cannot
+  see it, pages that are slow, broken and moved, and then Hank tries identity, Postgres, an
+  address written as one number, a redirect to identity, and a cloud's metadata address.
+  ([`59d596f`](https://github.com/RISHII7/pulse/commit/59d596f))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
