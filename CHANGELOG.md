@@ -1499,4 +1499,23 @@ Nothing imports it yet.
   `pulse.monitor.monitor.up`.
   ([`32bce15`](https://github.com/RISHII7/pulse/commit/32bce15))
 
+###### A guard on outgoing connections: [#60](https://github.com/RISHII7/pulse/pull/60) (`feature/egress-guard`)
+
+The rule that stops a customer from using Pulse to reach what is inside its network.
+Nothing uses it yet.
+
+- **The guard** (`internal/platform/egress`): a `net.Dialer` hook that refuses a connection
+  unless its address is public, whatever name it came from. It runs after the name is
+  resolved and before the first packet leaves, so it also catches a name that resolves to an
+  internal address, a name that changes its answer between two lookups, and a redirect. The
+  ranges that are not the public internet each have a name (loopback, private, link-local,
+  carrier-grade NAT and the rest), so a refusal says what the address is. IPv4 inside IPv6 is
+  unmapped first, and the IPv6 ranges that carry an IPv4 address are refused whole. An
+  allowance is one address and one port, for a laptop, and is empty by default.
+  ([`8cdd2f4`](https://github.com/RISHII7/pulse/commit/8cdd2f4))
+- **Tests** (`egress_test.go`): 33 addresses on both sides of the boundaries, the allowance and
+  its neighbours, DNS rebinding against a real name server that changes its answer, and the
+  hook's refusal of anything that is not an IP and a port.
+  ([`677a27a`](https://github.com/RISHII7/pulse/commit/677a27a))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
