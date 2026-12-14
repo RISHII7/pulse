@@ -1660,4 +1660,163 @@ How a customer reaches the product.
   address written as one number, a redirect to identity, and a cloud's metadata address.
   ([`59d596f`](https://github.com/RISHII7/pulse/commit/59d596f))
 
+##### Scheduling Checks at Scale: [#77](https://github.com/RISHII7/pulse/pull/77) (`feature/scheduling-checks-at-scale`)
+
+Checks that run by themselves. Until now a check ran when somebody asked for one. Now every
+monitor that is not paused has a place on a schedule, with the time of its next turn. A
+scheduler claims the monitors whose turn has come and adds a job for each, in the same
+transaction that moves the monitor on to its next turn. Probers pick the jobs up from a
+work queue and do them, and any number of them can run at once: they share one queue, and
+each job goes to exactly one of them. A turn gets one result however many times its job is
+delivered. A job that keeps failing is tried five times and then parked in a stream of its
+own, where `pulse dead` lists it and can send it back. It is built from sub-features, each
+recorded below with its own pull request and commit links.
+
+###### The check job contract: [#69](https://github.com/RISHII7/pulse/pull/69) (`feature/check-job-contract`)
+
+- **`CheckJob`** (`proto/pulse/monitor/v1/jobs.proto`): the message that asks a prober to
+  check one monitor for one turn. It carries the monitor's ID and the turn (`due_at`), and
+  nothing else about the monitor: the prober reads the address and the settings when it does
+  the job, inside the job's own tenant. It travels in the same envelope as an event.
+  ([`6e22586`](https://github.com/RISHII7/pulse/commit/6e22586))
+- **Generated code** (`gen/pulse/monitor/v1/jobs.pb.go`): written by `buf generate`, and
+  identical to the output of a run into a scratch folder.
+  ([`f03bb07`](https://github.com/RISHII7/pulse/commit/f03bb07))
+
+###### A work queue for jobs: [#70](https://github.com/RISHII7/pulse/pull/70) (`feature/job-queue`)
+
+- **Two more streams** (`internal/platform/events/events.go`): `JOBS`, a work queue where a
+  job stays until one worker has acknowledged it, kept for at most a day, and `DEAD`, where
+  jobs that workers gave up on wait for a person, kept for 30 days. `PULSE` is unchanged. The
+  three are one list, and every service makes all of them the first time it uses the bus.
+  Also the `jobs.monitor.check` subject.
+  ([`fef1f94`](https://github.com/RISHII7/pulse/commit/fef1f94))
+- **`events.AddFor`** (`internal/platform/events/outbox.go`): adds an outbox event for work
+  that has no tenant of its own, like a scheduler, which names the tenant. `Add` is unchanged
+  and shares its code.
+  ([`ca1cc0b`](https://github.com/RISHII7/pulse/commit/ca1cc0b))
+- **The `Worker`** (`internal/platform/events/work.go`): does the jobs of one subject. Copies
+  of a service with the same worker name share one durable consumer, so each job goes to one
+  of them. It asks for a job only with a free slot, runs up to a given number at once, passes
+  the job's tenant to the handler, and keeps a started job alive with a heartbeat. A failed
+  job is tried again after 1, 2, 5 and 15 seconds. The fifth failure, a job that cannot be
+  read, and a job whose last try never answered are parked in `DEAD` with a reason.
+  ([`bcf74db`](https://github.com/RISHII7/pulse/commit/bcf74db))
+- **`Parked` and `Replay`** (`internal/platform/events/dead.go`): list what is in `DEAD`,
+  with the queue, the time, the tries, the reason and the job, and send a parked job back to
+  its queue as a new delivery. It is published first and deleted from `DEAD` after.
+  ([`ea50f37`](https://github.com/RISHII7/pulse/commit/ea50f37))
+- **A test of the worker** (`internal/platform/events/work_test.go`): a job that keeps
+  failing is tried five times and parked with its reason, and once the fault is gone it is
+  sent back and done, with the job's tenant on every try. Runs against the Compose NATS.
+  ([`b593d8c`](https://github.com/RISHII7/pulse/commit/b593d8c))
+
+###### A schedule for every monitor, and one result for every turn: [#71](https://github.com/RISHII7/pulse/pull/71) (`feature/schedule-database`)
+
+- **The `schedule` table** (`internal/monitor/migrations/00004_schedule.sql`): one row for
+  every monitor that is to be checked, with its tenant, its interval (`every`) and the time of
+  its next turn (`due_at`). A foreign key on tenant and monitor together, so a row can only
+  name a monitor and its own tenant, and the row goes when the monitor goes. An index on
+  `due_at` answers what is due, oldest first. No row-level security, like the outbox: the
+  scheduler reads every tenant, and the table holds only IDs and times. The monitors that
+  exist when it runs, the ones that are not paused, join the schedule in the same migration,
+  each first due at a random moment of its first interval.
+  ([`f1fdc51`](https://github.com/RISHII7/pulse/commit/f1fdc51))
+- **The turn of a result** (`internal/monitor/migrations/00005_turns.sql`): `check_results`
+  gets a `due_at`, empty for a check by hand, and a unique index on tenant, monitor and turn,
+  so a turn has at most one result, however many times its job is delivered.
+  ([`f9a4f5e`](https://github.com/RISHII7/pulse/commit/f9a4f5e))
+- **The queries and their generated code** (`internal/monitor/queries/schedule.sql`,
+  `checks.sql`, `internal/monitor/db/`): `Schedule`, `Unschedule` and `ClaimDue`, which takes
+  the due monitors oldest first with `FOR UPDATE SKIP LOCKED` and moves each on to the first
+  turn after now, so two schedulers never take the same turn and a missed turn is not owed.
+  `AddCheckResult` takes the turn and does nothing when the turn has a result already.
+  ([`dae1638`](https://github.com/RISHII7/pulse/commit/dae1638))
+
+###### The turn of a check, and a schedule that follows the monitors: [#72](https://github.com/RISHII7/pulse/pull/72) (`feature/schedule-follows-monitors`)
+
+- **`ErrRecorded`** (`internal/monitor/monitor.go`): what the store says when a turn has its
+  result already, next to `ErrNotFound`.
+  ([`20eb9e6`](https://github.com/RISHII7/pulse/commit/20eb9e6))
+- **`Record` takes the turn** (`internal/monitor/checks.go`, `handler_test.go`): `Record` gets
+  the turn a check was for, `nil` for a check by hand. A turn that has a result returns
+  `ErrRecorded` and the whole transaction rolls back: no second result, no change of status,
+  no second event. The existing tests pass `nil`.
+  ([`662bfef`](https://github.com/RISHII7/pulse/commit/662bfef))
+- **The schedule follows the monitors** (`internal/monitor/store.go`): in the transaction that
+  changes the monitor, `Create` and `Update` put it on the schedule with its interval, pausing
+  takes it off, resuming puts it back, and a paused monitor that is updated stays off. Delete
+  needs nothing: the row goes with the monitor.
+  ([`95d4c8a`](https://github.com/RISHII7/pulse/commit/95d4c8a))
+
+###### A scheduler, and a checker for one job: [#73](https://github.com/RISHII7/pulse/pull/73) (`feature/scheduler-and-jobs`)
+
+- **The `Scheduler`** (`internal/monitor/scheduler.go`): `Claim` takes the monitors that are
+  due, moves each on to its next turn and adds a check job for it to the outbox, all in one
+  transaction, so a claimed turn always has its job. `Run` claims every second, in batches of
+  500, and again at once after a full batch. When Postgres is away it logs one warning, and one
+  line when it is back. Any number of schedulers can run: they do not take the same turn.
+  ([`ce986d6`](https://github.com/RISHII7/pulse/commit/ce986d6))
+- **Tests of the schedule and the claim** (`internal/monitor/scheduler_test.go`): a monitor's
+  row follows it through creation, a change, pausing, a change while paused, resuming and
+  deletion, and two schedulers claiming 200 late monitors at once make 200 jobs for 200
+  different monitors, each moved on to a turn in the future.
+  ([`48eb09d`](https://github.com/RISHII7/pulse/commit/48eb09d))
+- **The `Checker`** (`internal/monitor/jobs.go`): does one check job, the function a worker
+  runs. It reads the monitor in the job's tenant, skips one that is gone or paused, visits its
+  address with no transaction open, and records the result for the job's turn. A turn that is
+  recorded already is not an error. A site that is down is a result, and only a failure to do
+  its own part, like a database that is away, is returned for another try.
+  ([`6d898fa`](https://github.com/RISHII7/pulse/commit/6d898fa))
+- **A test of a job** (`internal/monitor/jobs_test.go`): a job delivered twice gives one
+  result, and a job in another tenant's envelope that names a monitor visits nothing.
+  ([`b42f074`](https://github.com/RISHII7/pulse/commit/b42f074))
+
+###### The prober: [#74](https://github.com/RISHII7/pulse/pull/74) (`feature/prober-service`)
+
+- **`cmd/prober`**: a program that checks the monitors on their schedule. In one process it
+  runs the outbox relay, the scheduler, and a worker called `monitor-checks` that does up to
+  32 checks at the same time. It uses the monitor service's database, NATS and guard settings,
+  with the same refusal of `EGRESS_ALLOW` in prod, and has a health port of its own, `:8092`.
+  It is ready when Postgres and NATS answer, and it stays alive when they do not. Any number
+  of copies can run: they share one queue, and no two of them take the same turn. Started on
+  scratch resources: ready, not ready with NATS stopped and ready again a second after it
+  returned, and refused with `EGRESS_ALLOW` in prod.
+  ([`46edb5d`](https://github.com/RISHII7/pulse/commit/46edb5d))
+
+###### Seeing the jobs that were given up on: [#75](https://github.com/RISHII7/pulse/pull/75) (`feature/dead-letter-command`)
+
+- **`pulse dead`** (`cmd/pulse/dead.go`): lists the jobs in `DEAD`, oldest first: their number,
+  the time they were parked, their queue, their tries and their reason, cut at 64 characters,
+  and a count. **`pulse dead -replay`** sends every parked job back to the queue it came from,
+  as a new delivery with all its tries ahead of it. For use after the cause is fixed. Tried on
+  scratch resources: a job that failed five times was listed with its reason, `-replay` sent it
+  back, its turn was recorded, and the list was empty.
+  ([`5556a3d`](https://github.com/RISHII7/pulse/commit/5556a3d))
+- **Registered in the tool** (`cmd/pulse/main.go`): the `dead` subcommand, next to `target`
+  and `token`.
+  ([`ac2f954`](https://github.com/RISHII7/pulse/commit/ac2f954))
+
+###### Watching the prober at work: [#76](https://github.com/RISHII7/pulse/pull/76) (`feature/load-and-lateness-tools`)
+
+- **`api/seed.sh`**: adds as many monitors as it is told, through the gateway, for a session
+  cookie file, each one on the target's slow page and every 30 seconds, eight requests at a
+  time. For putting the prober under load.
+  ([`a2177c5`](https://github.com/RISHII7/pulse/commit/a2177c5))
+- **`api/lateness.sh` and `api/turns.sh`**: two questions for the monitor database, asked as
+  its superuser. How many scheduled checks started in the last ten seconds, and how late, on
+  average and at most, after the turn they were for. And, for every monitor on the schedule,
+  how many results it has for the turns of a minute that is past: two each, for a monitor that
+  runs every 30 seconds.
+  ([`8d549fc`](https://github.com/RISHII7/pulse/commit/8d549fc))
+- **`api/stuck-claim.sh`**: plays a scheduler that freezes in the middle of a claim: a
+  transaction that claims the turns of the next three seconds and never commits. The real
+  scheduler skips the locked rows and goes on with the others, and the frozen ones are
+  claimed late and not lost when the script is stopped.
+  ([`b158cf8`](https://github.com/RISHII7/pulse/commit/b158cf8))
+- **`api/checks.http`**: the story of checks that run by themselves. Ada signs up, her shop,
+  her slow reports page and her broken checkout are watched every 30 seconds, and the reports
+  page is paused and resumed.
+  ([`95a3131`](https://github.com/RISHII7/pulse/commit/95a3131))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
