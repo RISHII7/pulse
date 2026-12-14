@@ -1784,4 +1784,17 @@ recorded below with its own pull request and commit links.
   returned, and refused with `EGRESS_ALLOW` in prod.
   ([`46edb5d`](https://github.com/RISHII7/pulse/commit/46edb5d))
 
+###### Seeing the jobs that were given up on: [#75](https://github.com/RISHII7/pulse/pull/75) (`feature/dead-letter-command`)
+
+- **`pulse dead`** (`cmd/pulse/dead.go`): lists the jobs in `DEAD`, oldest first: their number,
+  the time they were parked, their queue, their tries and their reason, cut at 64 characters,
+  and a count. **`pulse dead -replay`** sends every parked job back to the queue it came from,
+  as a new delivery with all its tries ahead of it. For use after the cause is fixed. Tried on
+  scratch resources: a job that failed five times was listed with its reason, `-replay` sent it
+  back, its turn was recorded, and the list was empty.
+  ([`5556a3d`](https://github.com/RISHII7/pulse/commit/5556a3d))
+- **Registered in the tool** (`cmd/pulse/main.go`): the `dead` subcommand, next to `target`
+  and `token`.
+  ([`ac2f954`](https://github.com/RISHII7/pulse/commit/ac2f954))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
