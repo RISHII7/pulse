@@ -1340,4 +1340,21 @@ The shape of an event, and the first one. Nothing imports them yet.
   empty directory reproduces both generated files.
   ([`dfb04bc`](https://github.com/RISHII7/pulse/commit/dfb04bc))
 
+###### NATS in the stack: [#53](https://github.com/RISHII7/pulse/pull/53) (`feature/nats-infrastructure`)
+
+The broker, and the setting that points to it. Nothing uses either yet.
+
+- **A `nats` service** (`docker-compose.yml`): `nats:2.15.3-alpine`, pinned, with JetStream
+  on and its store in `/data`. A plain NATS subject forgets a message the moment nobody is
+  listening, and a JetStream stream keeps it until it is acknowledged. Port 4222 is where
+  services connect, 8222 is the server's own monitoring page, and the health check asks
+  its `/healthz`. The lists of the services that were there already gain a space inside
+  their brackets, and their values are unchanged.
+  ([`4dda65a`](https://github.com/RISHII7/pulse/commit/4dda65a))
+- **`NATS_URL`** (`internal/platform/config`): `Config.NATSURL` and a `config.NATS` need,
+  next to `Redis` and `Mail`. It defaults to `nats://localhost:4222` on a laptop, and in
+  prod a service that needs it and has none fails at start-up with the other missing
+  settings.
+  ([`abc9ed9`](https://github.com/RISHII7/pulse/commit/abc9ed9))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
