@@ -1626,4 +1626,24 @@ The service, complete, and the program that runs it. Nothing calls it yet.
   Postgres and none for NATS, as identity.
   ([`e381724`](https://github.com/RISHII7/pulse/commit/e381724))
 
+###### Monitors and checks on the public API: [#66](https://github.com/RISHII7/pulse/pull/66) (`feature/monitors-through-the-gateway`)
+
+How a customer reaches the product.
+
+- **Nine routes** (`internal/gateway/monitors.go`, `checks.go`): `GET` and `POST /v1/monitors`,
+  `GET`, `PUT` and `DELETE /v1/monitors/{id}`, `POST` `/pause` and `/resume`, and `GET` and
+  `POST /v1/monitors/{id}/checks`. All are behind the session check. The gateway signs a token
+  for the monitor service that carries the session's tenant, user and permissions, so a body
+  cannot name another tenant, and one that tries is a 400. The service's refusals come back
+  with the same status and the same words. A check's durations are in milliseconds, with the
+  microseconds behind the point. A check by hand gets 25 seconds through
+  `rpc.WithTimeout`, and every other call keeps two. `gateway.New` takes a monitor client, and
+  `cmd/gateway` asks for `config.Monitor`, so it needs `MONITOR_URL` in prod. These files
+  change together, because none compiles without the others.
+  ([`4f92c6b`](https://github.com/RISHII7/pulse/commit/4f92c6b))
+- **Tests** (`monitors_test.go`): a request with no session never reaches the service, the
+  token it gets carries the session's tenant, a body naming a tenant is refused, a 403 and a
+  404 from the service come back as such, and a check's durations are in milliseconds.
+  ([`0287169`](https://github.com/RISHII7/pulse/commit/0287169))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
