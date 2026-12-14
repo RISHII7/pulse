@@ -1534,4 +1534,31 @@ Two shared pieces that the product needs. Nothing reads or calls them yet.
   will use it, since it waits on a customer's server.
   ([`624c992`](https://github.com/RISHII7/pulse/commit/624c992))
 
+###### A database for the product: [#62](https://github.com/RISHII7/pulse/pull/62) (`feature/monitor-database`)
+
+Where monitors and what was found about them are kept. Nothing connects to it yet.
+
+- **A database of its own** (`deploy/postgres/init.sql`): `monitor_owner` owns it and runs
+  migrations, `monitor_app` owns nothing and runs the service, default privileges give the
+  app role the rows of whatever the owner creates, and nobody else may connect. It runs only
+  on a new Postgres volume. Checked on a throwaway container.
+  ([`1ec9cd5`](https://github.com/RISHII7/pulse/commit/1ec9cd5))
+- **The schema** (`internal/monitor/migrations`): `monitors`, with the settings and what the
+  latest check found, `check_results`, one row per visit with a status, a reason and five
+  durations in microseconds, and an `outbox` like identity's. Row-level security is enabled
+  and forced on the first two. A result belongs to a monitor of the same tenant and goes
+  when it goes. Applied, taken down and applied again with no error.
+  ([`c4f2d45`](https://github.com/RISHII7/pulse/commit/c4f2d45))
+- **`cmd/migrate monitor`**: the migrations are compiled into the binary, and `make migrate`
+  now runs `identity notify monitor`. Run with goose against a scratch database.
+  ([`a1ac29a`](https://github.com/RISHII7/pulse/commit/a1ac29a))
+- **Identity's generated models** (`internal/identity/db/models.go`): the `Outbox` struct that
+  `sqlc diff` had been reporting as missing since identity's outbox arrived.
+  ([`43d670e`](https://github.com/RISHII7/pulse/commit/43d670e))
+- **Queries** (`internal/monitor/queries`, `internal/monitor/db`): ten, each naming the
+  tenant, with the Go that `sqlc` generates from them. `LockMonitor` takes a row lock, so two
+  checks of one monitor take turns. `sqlc.yaml` has a second database, and `sqlc diff` is
+  clean for both.
+  ([`3d32687`](https://github.com/RISHII7/pulse/commit/3d32687))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
