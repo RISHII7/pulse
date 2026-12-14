@@ -1403,4 +1403,34 @@ The one package every service publishes and listens with. Nothing calls it yet.
   gives integration tests the Compose NATS and skips them, saying why, when there is none.
   ([`0645fea`](https://github.com/RISHII7/pulse/commit/0645fea))
 
+###### Identity publishes through an outbox: [#56](https://github.com/RISHII7/pulse/pull/56) (`feature/identity-outbox`)
+
+Identity becomes a publisher.
+
+- **The `outbox` table** (migration `00011_outbox.sql`): where an event waits, with a
+  UUIDv7 `id`, the `tenant_id`, the `type`, the `payload`, `created_at` and a
+  `published_at` that is null until the relay has sent it. A partial index holds only the
+  rows that still wait. There is no row policy, on purpose, because the relay publishes for
+  every tenant. What protects it is that no query of ours reads it and that `identity_app`
+  can add a row and mark one published and nothing else: `UPDATE` and `DELETE` are
+  revoked, and `UPDATE` is granted back on `published_at` alone. Applied, taken down and
+  applied again on an empty database with no error.
+  ([`63ddc3f`](https://github.com/RISHII7/pulse/commit/63ddc3f))
+- **A sign-up announces itself** (`auth_store.go`, `auth_test.go`): in the transaction that
+  creates the user, the organization and the owner's membership, `SignUp` adds an
+  `OrganizationCreated` event through `events.Add`, so the two cannot disagree and `SignUp`
+  never waits for NATS. The test helper's cleanup marks its tenant's event published, so
+  nothing it made can be sent later.
+  ([`f733d5a`](https://github.com/RISHII7/pulse/commit/f733d5a))
+- **Tests** (`outbox_test.go`): an event is gone with a rollback and exists once after a
+  commit, a sign-up that works leaves one event with the right contents and one that fails
+  leaves none, the application's role cannot change or delete an event, two relays side by
+  side publish 250 rows exactly once between them, and a committed event wakes a waiting
+  relay within two seconds.
+  ([`b318cc5`](https://github.com/RISHII7/pulse/commit/b318cc5))
+- **The relay runs in the service** (`cmd/identity/main.go`): identity asks for
+  `config.NATS`, connects a `Bus`, and registers the relay as background work. There is no
+  readiness check for NATS, because identity serves without it and the outbox waits.
+  ([`f441887`](https://github.com/RISHII7/pulse/commit/f441887))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
