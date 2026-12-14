@@ -1646,4 +1646,18 @@ How a customer reaches the product.
   404 from the service come back as such, and a check's durations are in milliseconds.
   ([`0287169`](https://github.com/RISHII7/pulse/commit/0287169))
 
+###### Trying it by hand: [#67](https://github.com/RISHII7/pulse/pull/67) (`feature/try-monitors-by-hand`)
+
+- **`pulse target`** (`cmd/pulse/target.go`): a small site for checks to visit on a laptop, on
+  `127.0.0.1:9900` or the address given with `-addr`. `/ok` answers 200, `/slow` answers after
+  `?wait=` and after three seconds when it does not say, `/broken` answers 500, `/moved`
+  redirects to a page of the same site, and `/inside` redirects to identity's port, which the
+  guard must refuse. Started on a spare port and visited with curl.
+  ([`c779088`](https://github.com/RISHII7/pulse/commit/c779088))
+- **`api/gateway.http`**: now tells the story of monitors and checks, in place of the events
+  story, whose five requests are gone from the file. Ada has her shop watched, Globex cannot
+  see it, pages that are slow, broken and moved, and then Hank tries identity, Postgres, an
+  address written as one number, a redirect to identity, and a cloud's metadata address.
+  ([`59d596f`](https://github.com/RISHII7/pulse/commit/59d596f))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
