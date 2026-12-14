@@ -1561,4 +1561,23 @@ Where monitors and what was found about them are kept. Nothing connects to it ye
   clean for both.
   ([`3d32687`](https://github.com/RISHII7/pulse/commit/3d32687))
 
+###### The probe: [#63](https://github.com/RISHII7/pulse/pull/63) (`feature/check-probe`)
+
+One visit to a customer's address, and what it found. Nothing calls it yet.
+
+- **The probe** (`internal/monitor/probe`): a `Prober` takes a `Target` (URL, timeout, the
+  status that counts as up) and always returns a `Result`: up or down, the status code, why
+  in words a customer can read, the address really connected to, and DNS, connect, TLS,
+  first-byte and total durations. Every connection goes through the egress guard, redirects
+  included. It opens a new connection for every visit, uses no proxy and no cookies, verifies
+  certificates, follows at most three redirects and reads at most 1 MiB of the body, which it
+  throws away. A timeout says what it was waiting for.
+  ([`5f73a5c`](https://github.com/RISHII7/pulse/commit/5f73a5c))
+- **Tests** (`probe_test.go`): an up visit and its timings, a certificate nobody trusts, the
+  status rule, a timeout, a body that never ends, and four redirects, one of them to an
+  internal server that must not be reached. `TestRefused` fails on Windows: that system does
+  not resolve four of its seven spellings of 127.0.0.1 (`127.1`, `2130706433`, `0x7f.0.0.1`
+  and `0`), so they come back as a failed lookup and not as `refused: `. Nothing is visited.
+  ([`187ce25`](https://github.com/RISHII7/pulse/commit/187ce25))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
