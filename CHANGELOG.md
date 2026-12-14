@@ -1683,4 +1683,32 @@ recorded below with its own pull request and commit links.
   identical to the output of a run into a scratch folder.
   ([`f03bb07`](https://github.com/RISHII7/pulse/commit/f03bb07))
 
+###### A work queue for jobs: [#70](https://github.com/RISHII7/pulse/pull/70) (`feature/job-queue`)
+
+- **Two more streams** (`internal/platform/events/events.go`): `JOBS`, a work queue where a
+  job stays until one worker has acknowledged it, kept for at most a day, and `DEAD`, where
+  jobs that workers gave up on wait for a person, kept for 30 days. `PULSE` is unchanged. The
+  three are one list, and every service makes all of them the first time it uses the bus.
+  Also the `jobs.monitor.check` subject.
+  ([`fef1f94`](https://github.com/RISHII7/pulse/commit/fef1f94))
+- **`events.AddFor`** (`internal/platform/events/outbox.go`): adds an outbox event for work
+  that has no tenant of its own, like a scheduler, which names the tenant. `Add` is unchanged
+  and shares its code.
+  ([`ca1cc0b`](https://github.com/RISHII7/pulse/commit/ca1cc0b))
+- **The `Worker`** (`internal/platform/events/work.go`): does the jobs of one subject. Copies
+  of a service with the same worker name share one durable consumer, so each job goes to one
+  of them. It asks for a job only with a free slot, runs up to a given number at once, passes
+  the job's tenant to the handler, and keeps a started job alive with a heartbeat. A failed
+  job is tried again after 1, 2, 5 and 15 seconds. The fifth failure, a job that cannot be
+  read, and a job whose last try never answered are parked in `DEAD` with a reason.
+  ([`bcf74db`](https://github.com/RISHII7/pulse/commit/bcf74db))
+- **`Parked` and `Replay`** (`internal/platform/events/dead.go`): list what is in `DEAD`,
+  with the queue, the time, the tries, the reason and the job, and send a parked job back to
+  its queue as a new delivery. It is published first and deleted from `DEAD` after.
+  ([`ea50f37`](https://github.com/RISHII7/pulse/commit/ea50f37))
+- **A test of the worker** (`internal/platform/events/work_test.go`): a job that keeps
+  failing is tried five times and parked with its reason, and once the fault is gone it is
+  sent back and done, with the job's tenant on every try. Runs against the Compose NATS.
+  ([`b593d8c`](https://github.com/RISHII7/pulse/commit/b593d8c))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
