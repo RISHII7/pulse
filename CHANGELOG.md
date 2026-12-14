@@ -1301,4 +1301,43 @@ The door a browser knocks on learns both ways in.
 - **`api/gateway.http`**: now tells the story of a second factor and of single sign-on.
   ([`ddd2e2a`](https://github.com/RISHII7/pulse/commit/ddd2e2a))
 
+#### Events and Background Work epic (`epic/events-and-background-work`)
+
+How services tell each other what happened, and the work that happens because of it,
+without a request to wait on. This epic starts from `develop`, which already holds the
+Foundations epic and the Identity and Access epic. Each feature below is recorded with
+its own pull request and commit links.
+
+##### Events You Can Trust (`feature/events-you-can-trust`)
+
+A service can say that something happened, and another service can act on it, without
+either waiting for the other and without losing the event or acting on it twice. Events
+travel through NATS JetStream in an envelope that names the organization they belong to.
+The service that publishes writes the event into an outbox in the same transaction as
+the change, and a relay publishes it afterwards, so an event exists when its change
+does. The service that listens records each event it has handled in the same
+transaction as its own work, so a second delivery changes nothing. The first event is
+`OrganizationCreated`, and the first listener sends the owner a welcome email. It is
+built from sub-features, each recorded below with its own pull request and commit links.
+
+###### Event contracts: [#52](https://github.com/RISHII7/pulse/pull/52) (`feature/event-contracts`)
+
+The shape of an event, and the first one. Nothing imports them yet.
+
+- **The envelope** (`proto/pulse/events/v1/envelope.proto`): what every event travels in.
+  `id` is a UUIDv7, and a consumer that has seen it has seen the event. `type` is the
+  subject it was published on, which says which message is in the payload. `tenant_id`
+  is the organization it belongs to: background work has no request and no token, so
+  this is where it learns whose event it holds. `time` is when it happened, which can be
+  long before it is delivered. `payload` is the bytes of the event's own message. It is
+  in a package of its own, because it belongs to every service.
+  ([`6111b62`](https://github.com/RISHII7/pulse/commit/6111b62))
+- **`OrganizationCreated`** (`proto/pulse/identity/v1/events.proto`): published on
+  `pulse.identity.organization.created` when somebody signs up and a new tenant exists.
+  It carries the organization's ID, name and slug, and the owner's ID and email address.
+  The file states the rule for every event after it: an event may be kept for a long
+  time, so no token, no link and no password ever goes into one. `buf generate` into an
+  empty directory reproduces both generated files.
+  ([`dfb04bc`](https://github.com/RISHII7/pulse/commit/dfb04bc))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
