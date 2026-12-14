@@ -1772,4 +1772,16 @@ recorded below with its own pull request and commit links.
   result, and a job in another tenant's envelope that names a monitor visits nothing.
   ([`b42f074`](https://github.com/RISHII7/pulse/commit/b42f074))
 
+###### The prober: [#74](https://github.com/RISHII7/pulse/pull/74) (`feature/prober-service`)
+
+- **`cmd/prober`**: a program that checks the monitors on their schedule. In one process it
+  runs the outbox relay, the scheduler, and a worker called `monitor-checks` that does up to
+  32 checks at the same time. It uses the monitor service's database, NATS and guard settings,
+  with the same refusal of `EGRESS_ALLOW` in prod, and has a health port of its own, `:8092`.
+  It is ready when Postgres and NATS answer, and it stays alive when they do not. Any number
+  of copies can run: they share one queue, and no two of them take the same turn. Started on
+  scratch resources: ready, not ready with NATS stopped and ready again a second after it
+  returned, and refused with `EGRESS_ALLOW` in prod.
+  ([`46edb5d`](https://github.com/RISHII7/pulse/commit/46edb5d))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
