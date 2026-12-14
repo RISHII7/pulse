@@ -1433,4 +1433,38 @@ Identity becomes a publisher.
   readiness check for NATS, because identity serves without it and the outbox waits.
   ([`f441887`](https://github.com/RISHII7/pulse/commit/f441887))
 
+###### The notify service: [#57](https://github.com/RISHII7/pulse/pull/57) (`feature/notify-service`)
+
+The service on the other end, and the first consumer.
+
+- **A database of its own** (`deploy/postgres/init.sql`): `notify_owner` owns it and runs
+  migrations, `notify_app` owns nothing and runs the service, default privileges give the
+  app role the rows of whatever the owner creates, and nobody else may connect. It runs
+  only on a new Postgres volume. Checked on a throwaway container.
+  ([`7c40a17`](https://github.com/RISHII7/pulse/commit/7c40a17))
+- **`processed_events`** (`internal/notify/migrations/00001_processed_events.sql`): a primary
+  key on `(consumer, event_id)`, the record that makes a consumer handle an event once.
+  `cmd/migrate` knows `notify`, and `make migrate` runs `identity notify`. Applied, taken
+  down and applied again with no error.
+  ([`077d4c0`](https://github.com/RISHII7/pulse/commit/077d4c0))
+- **The welcome** (`internal/notify/mail.go`, `welcome.go`): a `Mailer` interface and an
+  SMTP one that gives up when its context does, and `Welcome`, the handler for
+  `pulse.identity.organization.created`, which sends the owner "Welcome to Pulse, <name>"
+  as the last thing before the commit. If sending fails, the record rolls back and the
+  event comes round again. The organization's name is escaped for HTML.
+  ([`0312f15`](https://github.com/RISHII7/pulse/commit/0312f15))
+- **Tests** (`welcome_test.go`): the same event three times is one email, and works as the
+  tenant in the envelope, and a failed send leaves the event unrecorded so that its second
+  try counts as the first.
+  ([`b0a31ac`](https://github.com/RISHII7/pulse/commit/b0a31ac))
+- **`cmd/notify`**: reads `config.Database`, `config.NATS` and `config.Mail`, listens on
+  `:8086`, and has a readiness check for NATS, unlike identity, because it cannot work
+  without the broker. It registers the `notify-welcome` consumer as background work.
+  ([`328c740`](https://github.com/RISHII7/pulse/commit/328c740))
+- **`api/inbox.sh`**: lists who has mail in Mailpit, one line each.
+  ([`3a2453f`](https://github.com/RISHII7/pulse/commit/3a2453f))
+- **`api/gateway.http`**: now tells a story about events, with the broker, the notify
+  service and the mail server away.
+  ([`3bd1272`](https://github.com/RISHII7/pulse/commit/3bd1272))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
