@@ -1357,4 +1357,17 @@ The broker, and the setting that points to it. Nothing uses either yet.
   settings.
   ([`abc9ed9`](https://github.com/RISHII7/pulse/commit/abc9ed9))
 
+###### Background work in the server: [#54](https://github.com/RISHII7/pulse/pull/54) (`feature/server-background-tasks`)
+
+A service can run something all the time next to its HTTP server.
+
+- **`Server.Go(name, run)`** (`internal/platform/server`): registers a piece of background
+  work, such as a relay or a consumer. `Run` starts every task beside the listener, and
+  the server and its tasks stop together, whichever goes first. A normal stop shuts the
+  HTTP server down and then waits for every task to return. A task that fails stops the
+  whole service, and `Run` returns its error with the task's name, so a relay that has
+  died cannot sit behind a `/healthz` that still says "ok". A service with no tasks
+  behaves as before.
+  ([`2ece88b`](https://github.com/RISHII7/pulse/commit/2ece88b))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
