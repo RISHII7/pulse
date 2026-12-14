@@ -1660,4 +1660,27 @@ How a customer reaches the product.
   address written as one number, a redirect to identity, and a cloud's metadata address.
   ([`59d596f`](https://github.com/RISHII7/pulse/commit/59d596f))
 
+##### Scheduling Checks at Scale (`feature/scheduling-checks-at-scale`)
+
+Checks that run by themselves. Until now a check ran when somebody asked for one. Now every
+monitor that is not paused has a place on a schedule, with the time of its next turn. A
+scheduler claims the monitors whose turn has come and adds a job for each, in the same
+transaction that moves the monitor on to its next turn. Probers pick the jobs up from a
+work queue and do them, and any number of them can run at once: they share one queue, and
+each job goes to exactly one of them. A turn gets one result however many times its job is
+delivered. A job that keeps failing is tried five times and then parked in a stream of its
+own, where `pulse dead` lists it and can send it back. It is built from sub-features, each
+recorded below with its own pull request and commit links.
+
+###### The check job contract: [#69](https://github.com/RISHII7/pulse/pull/69) (`feature/check-job-contract`)
+
+- **`CheckJob`** (`proto/pulse/monitor/v1/jobs.proto`): the message that asks a prober to
+  check one monitor for one turn. It carries the monitor's ID and the turn (`due_at`), and
+  nothing else about the monitor: the prober reads the address and the settings when it does
+  the job, inside the job's own tenant. It travels in the same envelope as an event.
+  ([`6e22586`](https://github.com/RISHII7/pulse/commit/6e22586))
+- **Generated code** (`gen/pulse/monitor/v1/jobs.pb.go`): written by `buf generate`, and
+  identical to the output of a run into a scratch folder.
+  ([`f03bb07`](https://github.com/RISHII7/pulse/commit/f03bb07))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
