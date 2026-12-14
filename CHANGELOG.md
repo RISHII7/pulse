@@ -1749,4 +1749,27 @@ recorded below with its own pull request and commit links.
   needs nothing: the row goes with the monitor.
   ([`95d4c8a`](https://github.com/RISHII7/pulse/commit/95d4c8a))
 
+###### A scheduler, and a checker for one job: [#73](https://github.com/RISHII7/pulse/pull/73) (`feature/scheduler-and-jobs`)
+
+- **The `Scheduler`** (`internal/monitor/scheduler.go`): `Claim` takes the monitors that are
+  due, moves each on to its next turn and adds a check job for it to the outbox, all in one
+  transaction, so a claimed turn always has its job. `Run` claims every second, in batches of
+  500, and again at once after a full batch. When Postgres is away it logs one warning, and one
+  line when it is back. Any number of schedulers can run: they do not take the same turn.
+  ([`ce986d6`](https://github.com/RISHII7/pulse/commit/ce986d6))
+- **Tests of the schedule and the claim** (`internal/monitor/scheduler_test.go`): a monitor's
+  row follows it through creation, a change, pausing, a change while paused, resuming and
+  deletion, and two schedulers claiming 200 late monitors at once make 200 jobs for 200
+  different monitors, each moved on to a turn in the future.
+  ([`48eb09d`](https://github.com/RISHII7/pulse/commit/48eb09d))
+- **The `Checker`** (`internal/monitor/jobs.go`): does one check job, the function a worker
+  runs. It reads the monitor in the job's tenant, skips one that is gone or paused, visits its
+  address with no transaction open, and records the result for the job's turn. A turn that is
+  recorded already is not an error. A site that is down is a result, and only a failure to do
+  its own part, like a database that is away, is returned for another try.
+  ([`6d898fa`](https://github.com/RISHII7/pulse/commit/6d898fa))
+- **A test of a job** (`internal/monitor/jobs_test.go`): a job delivered twice gives one
+  result, and a job in another tenant's envelope that names a monitor visits nothing.
+  ([`b42f074`](https://github.com/RISHII7/pulse/commit/b42f074))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
