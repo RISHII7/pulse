@@ -1467,7 +1467,7 @@ The service on the other end, and the first consumer.
   service and the mail server away.
   ([`3bd1272`](https://github.com/RISHII7/pulse/commit/3bd1272))
 
-##### Monitors and Checks (`feature/monitors-and-checks`)
+##### Monitors and Checks: [#68](https://github.com/RISHII7/pulse/pull/68) (`feature/monitors-and-checks`)
 
 The product itself. An organization gives Pulse the address of something it runs, and Pulse
 visits it and says whether it is up, and where the time went. A check is one visit: it
