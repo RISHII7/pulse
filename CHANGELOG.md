@@ -1370,4 +1370,37 @@ A service can run something all the time next to its HTTP server.
   behaves as before.
   ([`2ece88b`](https://github.com/RISHII7/pulse/commit/2ece88b))
 
+###### The events package: [#55](https://github.com/RISHII7/pulse/pull/55) (`feature/events-package`)
+
+The one package every service publishes and listens with. Nothing calls it yet.
+
+- **A connection and a stream** (`internal/platform/events/events.go`): `Connect` returns a
+  `Bus` without waiting for NATS, and retries for as long as the service runs, so a
+  service starts with the broker away. It keeps no reconnect buffer: while NATS is away a
+  publish fails at once, because the outbox and not memory is the copy of an event. One
+  stream, `PULSE`, holds every `pulse.>` subject, with file storage, thirty days and a
+  two-minute duplicate window. `encode` and `decode` wrap an event in the envelope, and a
+  reader refuses an envelope with no ID or no tenant. `publish` waits until JetStream has
+  stored the event and sends its ID as `Nats-Msg-Id`, so a repeat is dropped. It brings
+  `nats.go` into `go.mod`.
+  ([`dbc2e7c`](https://github.com/RISHII7/pulse/commit/dbc2e7c))
+- **An outbox and a relay** (`outbox.go`): `Add` writes an event into the service's outbox
+  inside the caller's transaction, with the transaction's own tenant, so an event exists
+  when its change does and never if it rolls back. A `Relay` publishes the outbox, a
+  hundred rows at a time with `FOR UPDATE SKIP LOCKED` so two relays do not collide, marks
+  what went out in the same transaction, and never gives up on a row. `LISTEN`/`NOTIFY`
+  wakes it, and a lost notification costs five seconds. Rows leave in order of their IDs,
+  and the code says that this is not a promise of order.
+  ([`e481f3d`](https://github.com/RISHII7/pulse/commit/e481f3d))
+- **A consumer** (`consume.go`): a durable JetStream consumer for one subject.
+  `Handle` records `(consumer, event id)` in `processed_events` in the same transaction as
+  the handler's own writes, as the event's tenant, so an event is handled once however
+  many times it is delivered. A failed event waits one, two, five and fifteen seconds
+  for its next try, and after the fifth it is parked with a reason. One that cannot be
+  read is parked at once.
+  ([`5fefe18`](https://github.com/RISHII7/pulse/commit/5fefe18))
+- **Tests**: `TestEnvelope` and `TestEnvelopeNeedsATenant`, and `natstest.Connect`, which
+  gives integration tests the Compose NATS and skips them, saying why, when there is none.
+  ([`0645fea`](https://github.com/RISHII7/pulse/commit/0645fea))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
