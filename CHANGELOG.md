@@ -1598,4 +1598,32 @@ Seven of the nine calls of `MonitorService`. Nothing mounts them yet.
   stored when the input is untidy.
   ([`7a08de7`](https://github.com/RISHII7/pulse/commit/7a08de7))
 
+###### Checks, and the monitor service: [#65](https://github.com/RISHII7/pulse/pull/65) (`feature/monitor-checks-and-service`)
+
+The service, complete, and the program that runs it. Nothing calls it yet.
+
+- **Checks** (`internal/monitor/checks.go`): `RunCheck` visits a monitor's address with the
+  probe and stores what it found, and `ListChecks` returns the latest ones, newest first, 20
+  by default and never more than 100. `Store.Record` does four things in one transaction: it
+  locks the monitor, adds the result, sets the monitor's status, and adds an event to the
+  outbox when that status changed. No transaction is open while the visit waits. A late result
+  is kept and changes nothing. `MonitorDown` is added when a check finds a monitor down that
+  was not down before, and `MonitorUp` when it finds a down one up. A first check that finds
+  all well, and a second down in a row, add nothing.
+  ([`daa36a1`](https://github.com/RISHII7/pulse/commit/daa36a1))
+- **`Mount`** (`internal/monitor/service.go`): the nine routes of `MonitorService`, behind the
+  options the caller gives it.
+  ([`c427489`](https://github.com/RISHII7/pulse/commit/c427489))
+- **Tests** (`handler_test.go`), against the Compose Postgres as `monitor_app`: a monitor's
+  lifecycle, with a second tenant failing every call on the first's monitor, a check by hand
+  against a site that is up, then down, and then an address inside our network, the events,
+  a late result, tenant isolation for both tables, a token on every call, and every call with
+  every role. They are skipped when nothing listens on `localhost:5432`.
+  ([`42975e7`](https://github.com/RISHII7/pulse/commit/42975e7))
+- **`cmd/monitor`**: listens on `:8082`, reads `config.Database`, `config.JWKS` and
+  `config.NATS`, makes the egress guard from `EGRESS_ALLOW` and logs a warning for each
+  address in it, and runs the outbox relay as background work. It has a readiness check for
+  Postgres and none for NATS, as identity.
+  ([`e381724`](https://github.com/RISHII7/pulse/commit/e381724))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
