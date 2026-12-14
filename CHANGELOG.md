@@ -1467,4 +1467,36 @@ The service on the other end, and the first consumer.
   service and the mail server away.
   ([`3bd1272`](https://github.com/RISHII7/pulse/commit/3bd1272))
 
+##### Monitors and Checks (`feature/monitors-and-checks`)
+
+The product itself. An organization gives Pulse the address of something it runs, and Pulse
+visits it and says whether it is up, and where the time went. A check is one visit: it
+records the status code, why it failed in words a customer can read, the address that was
+really connected to, and five durations (DNS, connect, TLS, first byte and total). A
+monitor keeps what its latest check found, and when that changes, down or back up, an event
+is added in the same transaction. Pulse sends requests to addresses that somebody else
+chose, so every connection goes through a guard that only opens public addresses. Checks
+run when somebody asks for one: nothing runs them on a schedule yet. It is built from
+sub-features, each recorded below with its own pull request and commit links.
+
+###### The monitor contract: [#59](https://github.com/RISHII7/pulse/pull/59) (`feature/monitor-contract`)
+
+What the product says and what it is asked, written down before any of it runs.
+Nothing imports it yet.
+
+- **The events** (`proto/pulse/monitor/v1/events.proto`): `MonitorDown` (monitor ID, name,
+  why, when it was checked) for a monitor that a check found down when it was not down
+  before, and `MonitorUp` for one that answers again. Neither carries the monitor's URL:
+  an address can have a key in it, and an event may stay in the stream for 30 days.
+  ([`8cb7711`](https://github.com/RISHII7/pulse/commit/8cb7711))
+- **`MonitorService`** (`proto/pulse/monitor/v1/monitors.proto`): `Monitor` and `Check`
+  messages and nine calls. Create, update, pause, resume and delete a monitor, and `RunCheck`
+  need `monitors:write`. Get, list and `ListChecks` need `monitors:read`. `RunCheck` needs the
+  write permission because it makes Pulse send a request. `ListChecks` takes a limit: 20 when
+  it is zero, and never more than 100. Both permissions were already in the catalog.
+  ([`f6a794a`](https://github.com/RISHII7/pulse/commit/f6a794a))
+- **The subjects** (`internal/platform/events`): `pulse.monitor.monitor.down` and
+  `pulse.monitor.monitor.up`.
+  ([`32bce15`](https://github.com/RISHII7/pulse/commit/32bce15))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
