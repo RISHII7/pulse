@@ -1660,7 +1660,7 @@ How a customer reaches the product.
   address written as one number, a redirect to identity, and a cloud's metadata address.
   ([`59d596f`](https://github.com/RISHII7/pulse/commit/59d596f))
 
-##### Scheduling Checks at Scale (`feature/scheduling-checks-at-scale`)
+##### Scheduling Checks at Scale: [#77](https://github.com/RISHII7/pulse/pull/77) (`feature/scheduling-checks-at-scale`)
 
 Checks that run by themselves. Until now a check ran when somebody asked for one. Now every
 monitor that is not paused has a place on a schedule, with the time of its next turn. A
