@@ -1797,4 +1797,26 @@ recorded below with its own pull request and commit links.
   and `token`.
   ([`ac2f954`](https://github.com/RISHII7/pulse/commit/ac2f954))
 
+###### Watching the prober at work: [#76](https://github.com/RISHII7/pulse/pull/76) (`feature/load-and-lateness-tools`)
+
+- **`api/seed.sh`**: adds as many monitors as it is told, through the gateway, for a session
+  cookie file, each one on the target's slow page and every 30 seconds, eight requests at a
+  time. For putting the prober under load.
+  ([`a2177c5`](https://github.com/RISHII7/pulse/commit/a2177c5))
+- **`api/lateness.sh` and `api/turns.sh`**: two questions for the monitor database, asked as
+  its superuser. How many scheduled checks started in the last ten seconds, and how late, on
+  average and at most, after the turn they were for. And, for every monitor on the schedule,
+  how many results it has for the turns of a minute that is past: two each, for a monitor that
+  runs every 30 seconds.
+  ([`8d549fc`](https://github.com/RISHII7/pulse/commit/8d549fc))
+- **`api/stuck-claim.sh`**: plays a scheduler that freezes in the middle of a claim: a
+  transaction that claims the turns of the next three seconds and never commits. The real
+  scheduler skips the locked rows and goes on with the others, and the frozen ones are
+  claimed late and not lost when the script is stopped.
+  ([`b158cf8`](https://github.com/RISHII7/pulse/commit/b158cf8))
+- **`api/checks.http`**: the story of checks that run by themselves. Ada signs up, her shop,
+  her slow reports page and her broken checkout are watched every 30 seconds, and the reports
+  page is paused and resumed.
+  ([`95a3131`](https://github.com/RISHII7/pulse/commit/95a3131))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
