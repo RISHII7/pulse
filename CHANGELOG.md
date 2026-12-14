@@ -1733,4 +1733,20 @@ recorded below with its own pull request and commit links.
   `AddCheckResult` takes the turn and does nothing when the turn has a result already.
   ([`dae1638`](https://github.com/RISHII7/pulse/commit/dae1638))
 
+###### The turn of a check, and a schedule that follows the monitors: [#72](https://github.com/RISHII7/pulse/pull/72) (`feature/schedule-follows-monitors`)
+
+- **`ErrRecorded`** (`internal/monitor/monitor.go`): what the store says when a turn has its
+  result already, next to `ErrNotFound`.
+  ([`20eb9e6`](https://github.com/RISHII7/pulse/commit/20eb9e6))
+- **`Record` takes the turn** (`internal/monitor/checks.go`, `handler_test.go`): `Record` gets
+  the turn a check was for, `nil` for a check by hand. A turn that has a result returns
+  `ErrRecorded` and the whole transaction rolls back: no second result, no change of status,
+  no second event. The existing tests pass `nil`.
+  ([`662bfef`](https://github.com/RISHII7/pulse/commit/662bfef))
+- **The schedule follows the monitors** (`internal/monitor/store.go`): in the transaction that
+  changes the monitor, `Create` and `Update` put it on the schedule with its interval, pausing
+  takes it off, resuming puts it back, and a paused monitor that is updated stays off. Delete
+  needs nothing: the row goes with the monitor.
+  ([`95d4c8a`](https://github.com/RISHII7/pulse/commit/95d4c8a))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
