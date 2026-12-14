@@ -1518,4 +1518,20 @@ Nothing uses it yet.
   hook's refusal of anything that is not an IP and a port.
   ([`677a27a`](https://github.com/RISHII7/pulse/commit/677a27a))
 
+###### Settings for the product, and a call that can wait longer: [#61](https://github.com/RISHII7/pulse/pull/61) (`feature/platform-for-monitors`)
+
+Two shared pieces that the product needs. Nothing reads or calls them yet.
+
+- **`MONITOR_URL` and `EGRESS_ALLOW`** (`internal/platform/config`): `config.Monitor` is a
+  new Need, so a service that talks to monitor must have `MONITOR_URL` in prod, and in dev it
+  defaults to `http://localhost:8082`. `EGRESS_ALLOW` is the allowance for the egress guard:
+  exact addresses with ports, parsed into `Config.EgressAllow`, and empty by default. A name,
+  a bare IP, a range or `*` is an error. Prod refuses it, whichever service reads it.
+  ([`dddf986`](https://github.com/RISHII7/pulse/commit/dddf986))
+- **`rpc.WithTimeout`** (`internal/platform/rpc`): one call can ask for more than the two
+  seconds every call gets. It is a context value, so the next call on the same client is back
+  to the default, and a caller with less time left keeps its own deadline. A check by hand
+  will use it, since it waits on a customer's server.
+  ([`624c992`](https://github.com/RISHII7/pulse/commit/624c992))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
