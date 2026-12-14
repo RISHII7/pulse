@@ -9,7 +9,7 @@ services:
     volumes:
       - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "pulse", "-d", "identity"]
+      test: [ "CMD", "pg_isready", "-h", "localhost", "-U", "pulse", "-d", "identity" ]
       interval: 2s
       retries: 15
 
@@ -17,11 +17,11 @@ services:
   # so it writes nothing to disk.
   redis:
     image: redis:8.12.0-alpine
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    command: [ "redis-server", "--save", "", "--appendonly", "no" ]
     ports:
       - "6379:6379"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 2s
       retries: 15
 
@@ -35,12 +35,25 @@ services:
   # A customer's identity provider, played by Dex. Its login page is on port 5556.
   dex:
     image: dexidp/dex:v2.46.1
-    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    command: [ "dex", "serve", "/etc/dex/config.yaml" ]
     ports:
       - "5556:5556"
     volumes:
       - ./deploy/dex/config.yaml:/etc/dex/config.yaml:ro
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:5556/dex/healthz"]
+      test: [ "CMD", "wget", "-qO-", "http://localhost:5556/dex/healthz" ]
+      interval: 2s
+      retries: 15
+
+  # Where our services tell each other what happened. JetStream keeps every
+  # message on disk, and port 8222 is the server's own status page.
+  nats:
+    image: nats:2.15.3-alpine
+    command: [ "--jetstream", "--store_dir", "/data", "--http_port", "8222" ]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    healthcheck:
+      test: [ "CMD", "wget", "-qO-", "http://localhost:8222/healthz" ]
       interval: 2s
       retries: 15

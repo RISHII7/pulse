@@ -1301,4 +1301,170 @@ The door a browser knocks on learns both ways in.
 - **`api/gateway.http`**: now tells the story of a second factor and of single sign-on.
   ([`ddd2e2a`](https://github.com/RISHII7/pulse/commit/ddd2e2a))
 
+#### Events and Background Work epic (`epic/events-and-background-work`)
+
+How services tell each other what happened, and the work that happens because of it,
+without a request to wait on. This epic starts from `develop`, which already holds the
+Foundations epic and the Identity and Access epic. Each feature below is recorded with
+its own pull request and commit links.
+
+##### Events You Can Trust: [#58](https://github.com/RISHII7/pulse/pull/58) (`feature/events-you-can-trust`)
+
+A service can say that something happened, and another service can act on it, without
+either waiting for the other and without losing the event or acting on it twice. Events
+travel through NATS JetStream in an envelope that names the organization they belong to.
+The service that publishes writes the event into an outbox in the same transaction as
+the change, and a relay publishes it afterwards, so an event exists when its change
+does. The service that listens records each event it has handled in the same
+transaction as its own work, so a second delivery changes nothing. The first event is
+`OrganizationCreated`, and the first listener sends the owner a welcome email. It is
+built from sub-features, each recorded below with its own pull request and commit links.
+
+###### Event contracts: [#52](https://github.com/RISHII7/pulse/pull/52) (`feature/event-contracts`)
+
+The shape of an event, and the first one. Nothing imports them yet.
+
+- **The envelope** (`proto/pulse/events/v1/envelope.proto`): what every event travels in.
+  `id` is a UUIDv7, and a consumer that has seen it has seen the event. `type` is the
+  subject it was published on, which says which message is in the payload. `tenant_id`
+  is the organization it belongs to: background work has no request and no token, so
+  this is where it learns whose event it holds. `time` is when it happened, which can be
+  long before it is delivered. `payload` is the bytes of the event's own message. It is
+  in a package of its own, because it belongs to every service.
+  ([`6111b62`](https://github.com/RISHII7/pulse/commit/6111b62))
+- **`OrganizationCreated`** (`proto/pulse/identity/v1/events.proto`): published on
+  `pulse.identity.organization.created` when somebody signs up and a new tenant exists.
+  It carries the organization's ID, name and slug, and the owner's ID and email address.
+  The file states the rule for every event after it: an event may be kept for a long
+  time, so no token, no link and no password ever goes into one. `buf generate` into an
+  empty directory reproduces both generated files.
+  ([`dfb04bc`](https://github.com/RISHII7/pulse/commit/dfb04bc))
+
+###### NATS in the stack: [#53](https://github.com/RISHII7/pulse/pull/53) (`feature/nats-infrastructure`)
+
+The broker, and the setting that points to it. Nothing uses either yet.
+
+- **A `nats` service** (`docker-compose.yml`): `nats:2.15.3-alpine`, pinned, with JetStream
+  on and its store in `/data`. A plain NATS subject forgets a message the moment nobody is
+  listening, and a JetStream stream keeps it until it is acknowledged. Port 4222 is where
+  services connect, 8222 is the server's own monitoring page, and the health check asks
+  its `/healthz`. The lists of the services that were there already gain a space inside
+  their brackets, and their values are unchanged.
+  ([`4dda65a`](https://github.com/RISHII7/pulse/commit/4dda65a))
+- **`NATS_URL`** (`internal/platform/config`): `Config.NATSURL` and a `config.NATS` need,
+  next to `Redis` and `Mail`. It defaults to `nats://localhost:4222` on a laptop, and in
+  prod a service that needs it and has none fails at start-up with the other missing
+  settings.
+  ([`abc9ed9`](https://github.com/RISHII7/pulse/commit/abc9ed9))
+
+###### Background work in the server: [#54](https://github.com/RISHII7/pulse/pull/54) (`feature/server-background-tasks`)
+
+A service can run something all the time next to its HTTP server.
+
+- **`Server.Go(name, run)`** (`internal/platform/server`): registers a piece of background
+  work, such as a relay or a consumer. `Run` starts every task beside the listener, and
+  the server and its tasks stop together, whichever goes first. A normal stop shuts the
+  HTTP server down and then waits for every task to return. A task that fails stops the
+  whole service, and `Run` returns its error with the task's name, so a relay that has
+  died cannot sit behind a `/healthz` that still says "ok". A service with no tasks
+  behaves as before.
+  ([`2ece88b`](https://github.com/RISHII7/pulse/commit/2ece88b))
+
+###### The events package: [#55](https://github.com/RISHII7/pulse/pull/55) (`feature/events-package`)
+
+The one package every service publishes and listens with. Nothing calls it yet.
+
+- **A connection and a stream** (`internal/platform/events/events.go`): `Connect` returns a
+  `Bus` without waiting for NATS, and retries for as long as the service runs, so a
+  service starts with the broker away. It keeps no reconnect buffer: while NATS is away a
+  publish fails at once, because the outbox and not memory is the copy of an event. One
+  stream, `PULSE`, holds every `pulse.>` subject, with file storage, thirty days and a
+  two-minute duplicate window. `encode` and `decode` wrap an event in the envelope, and a
+  reader refuses an envelope with no ID or no tenant. `publish` waits until JetStream has
+  stored the event and sends its ID as `Nats-Msg-Id`, so a repeat is dropped. It brings
+  `nats.go` into `go.mod`.
+  ([`dbc2e7c`](https://github.com/RISHII7/pulse/commit/dbc2e7c))
+- **An outbox and a relay** (`outbox.go`): `Add` writes an event into the service's outbox
+  inside the caller's transaction, with the transaction's own tenant, so an event exists
+  when its change does and never if it rolls back. A `Relay` publishes the outbox, a
+  hundred rows at a time with `FOR UPDATE SKIP LOCKED` so two relays do not collide, marks
+  what went out in the same transaction, and never gives up on a row. `LISTEN`/`NOTIFY`
+  wakes it, and a lost notification costs five seconds. Rows leave in order of their IDs,
+  and the code says that this is not a promise of order.
+  ([`e481f3d`](https://github.com/RISHII7/pulse/commit/e481f3d))
+- **A consumer** (`consume.go`): a durable JetStream consumer for one subject.
+  `Handle` records `(consumer, event id)` in `processed_events` in the same transaction as
+  the handler's own writes, as the event's tenant, so an event is handled once however
+  many times it is delivered. A failed event waits one, two, five and fifteen seconds
+  for its next try, and after the fifth it is parked with a reason. One that cannot be
+  read is parked at once.
+  ([`5fefe18`](https://github.com/RISHII7/pulse/commit/5fefe18))
+- **Tests**: `TestEnvelope` and `TestEnvelopeNeedsATenant`, and `natstest.Connect`, which
+  gives integration tests the Compose NATS and skips them, saying why, when there is none.
+  ([`0645fea`](https://github.com/RISHII7/pulse/commit/0645fea))
+
+###### Identity publishes through an outbox: [#56](https://github.com/RISHII7/pulse/pull/56) (`feature/identity-outbox`)
+
+Identity becomes a publisher.
+
+- **The `outbox` table** (migration `00011_outbox.sql`): where an event waits, with a
+  UUIDv7 `id`, the `tenant_id`, the `type`, the `payload`, `created_at` and a
+  `published_at` that is null until the relay has sent it. A partial index holds only the
+  rows that still wait. There is no row policy, on purpose, because the relay publishes for
+  every tenant. What protects it is that no query of ours reads it and that `identity_app`
+  can add a row and mark one published and nothing else: `UPDATE` and `DELETE` are
+  revoked, and `UPDATE` is granted back on `published_at` alone. Applied, taken down and
+  applied again on an empty database with no error.
+  ([`63ddc3f`](https://github.com/RISHII7/pulse/commit/63ddc3f))
+- **A sign-up announces itself** (`auth_store.go`, `auth_test.go`): in the transaction that
+  creates the user, the organization and the owner's membership, `SignUp` adds an
+  `OrganizationCreated` event through `events.Add`, so the two cannot disagree and `SignUp`
+  never waits for NATS. The test helper's cleanup marks its tenant's event published, so
+  nothing it made can be sent later.
+  ([`f733d5a`](https://github.com/RISHII7/pulse/commit/f733d5a))
+- **Tests** (`outbox_test.go`): an event is gone with a rollback and exists once after a
+  commit, a sign-up that works leaves one event with the right contents and one that fails
+  leaves none, the application's role cannot change or delete an event, two relays side by
+  side publish 250 rows exactly once between them, and a committed event wakes a waiting
+  relay within two seconds.
+  ([`b318cc5`](https://github.com/RISHII7/pulse/commit/b318cc5))
+- **The relay runs in the service** (`cmd/identity/main.go`): identity asks for
+  `config.NATS`, connects a `Bus`, and registers the relay as background work. There is no
+  readiness check for NATS, because identity serves without it and the outbox waits.
+  ([`f441887`](https://github.com/RISHII7/pulse/commit/f441887))
+
+###### The notify service: [#57](https://github.com/RISHII7/pulse/pull/57) (`feature/notify-service`)
+
+The service on the other end, and the first consumer.
+
+- **A database of its own** (`deploy/postgres/init.sql`): `notify_owner` owns it and runs
+  migrations, `notify_app` owns nothing and runs the service, default privileges give the
+  app role the rows of whatever the owner creates, and nobody else may connect. It runs
+  only on a new Postgres volume. Checked on a throwaway container.
+  ([`7c40a17`](https://github.com/RISHII7/pulse/commit/7c40a17))
+- **`processed_events`** (`internal/notify/migrations/00001_processed_events.sql`): a primary
+  key on `(consumer, event_id)`, the record that makes a consumer handle an event once.
+  `cmd/migrate` knows `notify`, and `make migrate` runs `identity notify`. Applied, taken
+  down and applied again with no error.
+  ([`077d4c0`](https://github.com/RISHII7/pulse/commit/077d4c0))
+- **The welcome** (`internal/notify/mail.go`, `welcome.go`): a `Mailer` interface and an
+  SMTP one that gives up when its context does, and `Welcome`, the handler for
+  `pulse.identity.organization.created`, which sends the owner "Welcome to Pulse, <name>"
+  as the last thing before the commit. If sending fails, the record rolls back and the
+  event comes round again. The organization's name is escaped for HTML.
+  ([`0312f15`](https://github.com/RISHII7/pulse/commit/0312f15))
+- **Tests** (`welcome_test.go`): the same event three times is one email, and works as the
+  tenant in the envelope, and a failed send leaves the event unrecorded so that its second
+  try counts as the first.
+  ([`b0a31ac`](https://github.com/RISHII7/pulse/commit/b0a31ac))
+- **`cmd/notify`**: reads `config.Database`, `config.NATS` and `config.Mail`, listens on
+  `:8086`, and has a readiness check for NATS, unlike identity, because it cannot work
+  without the broker. It registers the `notify-welcome` consumer as background work.
+  ([`328c740`](https://github.com/RISHII7/pulse/commit/328c740))
+- **`api/inbox.sh`**: lists who has mail in Mailpit, one line each.
+  ([`3a2453f`](https://github.com/RISHII7/pulse/commit/3a2453f))
+- **`api/gateway.http`**: now tells a story about events, with the broker, the notify
+  service and the mail server away.
+  ([`3bd1272`](https://github.com/RISHII7/pulse/commit/3bd1272))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
