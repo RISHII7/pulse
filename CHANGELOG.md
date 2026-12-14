@@ -1711,4 +1711,26 @@ recorded below with its own pull request and commit links.
   sent back and done, with the job's tenant on every try. Runs against the Compose NATS.
   ([`b593d8c`](https://github.com/RISHII7/pulse/commit/b593d8c))
 
+###### A schedule for every monitor, and one result for every turn: [#71](https://github.com/RISHII7/pulse/pull/71) (`feature/schedule-database`)
+
+- **The `schedule` table** (`internal/monitor/migrations/00004_schedule.sql`): one row for
+  every monitor that is to be checked, with its tenant, its interval (`every`) and the time of
+  its next turn (`due_at`). A foreign key on tenant and monitor together, so a row can only
+  name a monitor and its own tenant, and the row goes when the monitor goes. An index on
+  `due_at` answers what is due, oldest first. No row-level security, like the outbox: the
+  scheduler reads every tenant, and the table holds only IDs and times. The monitors that
+  exist when it runs, the ones that are not paused, join the schedule in the same migration,
+  each first due at a random moment of its first interval.
+  ([`f1fdc51`](https://github.com/RISHII7/pulse/commit/f1fdc51))
+- **The turn of a result** (`internal/monitor/migrations/00005_turns.sql`): `check_results`
+  gets a `due_at`, empty for a check by hand, and a unique index on tenant, monitor and turn,
+  so a turn has at most one result, however many times its job is delivered.
+  ([`f9a4f5e`](https://github.com/RISHII7/pulse/commit/f9a4f5e))
+- **The queries and their generated code** (`internal/monitor/queries/schedule.sql`,
+  `checks.sql`, `internal/monitor/db/`): `Schedule`, `Unschedule` and `ClaimDue`, which takes
+  the due monitors oldest first with `FOR UPDATE SKIP LOCKED` and moves each on to the first
+  turn after now, so two schedulers never take the same turn and a missed turn is not owed.
+  `AddCheckResult` takes the turn and does nothing when the turn has a result already.
+  ([`dae1638`](https://github.com/RISHII7/pulse/commit/dae1638))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
