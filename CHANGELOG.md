@@ -1308,7 +1308,7 @@ without a request to wait on. This epic starts from `develop`, which already hol
 Foundations epic and the Identity and Access epic. Each feature below is recorded with
 its own pull request and commit links.
 
-##### Events You Can Trust (`feature/events-you-can-trust`)
+##### Events You Can Trust: [#58](https://github.com/RISHII7/pulse/pull/58) (`feature/events-you-can-trust`)
 
 A service can say that something happened, and another service can act on it, without
 either waiting for the other and without losing the event or acting on it twice. Events
