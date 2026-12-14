@@ -1580,4 +1580,22 @@ One visit to a customer's address, and what it found. Nothing calls it yet.
   and `0`), so they come back as a failed lookup and not as `refused: `. Nothing is visited.
   ([`187ce25`](https://github.com/RISHII7/pulse/commit/187ce25))
 
+###### Monitors: create, read, change, pause and delete: [#64](https://github.com/RISHII7/pulse/pull/64) (`feature/monitors-crud`)
+
+Seven of the nine calls of `MonitorService`. Nothing mounts them yet.
+
+- **Monitors** (`internal/monitor`): a `Monitor` and its `Settings`, with the rules in one
+  function. A name of 1 to 100 characters, an `http` or `https` address with a host and no
+  user name or password in it, an interval from 30 seconds to a day and a timeout from 1 to 20
+  seconds, with defaults of a minute and ten seconds, and an expected status that is zero or
+  100 to 599. A store keeps them in a transaction for the caller's tenant, and a monitor of
+  another tenant is not found, which is the answer for one that does not exist, too. The
+  handlers check each request and give an error the code a caller can act on.
+  `monitor.go`, `store.go` and `handler.go` are one commit, because they cannot compile apart.
+  ([`658e0f1`](https://github.com/RISHII7/pulse/commit/658e0f1))
+- **Tests** (`monitor_test.go`): 17 cases for the rules, among them a 101-character name, a
+  password in an address, an interval that is too short and one that is too long, and what is
+  stored when the input is untidy.
+  ([`7a08de7`](https://github.com/RISHII7/pulse/commit/7a08de7))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
