@@ -1915,7 +1915,7 @@ which already holds the Foundations epic, the Identity and Access epic and the E
 Background Work epic. Each feature below is recorded with its own pull request and commit
 links.
 
-##### Plans and Subscriptions (`feature/plans-and-subscriptions`)
+##### Plans and Subscriptions: [#92](https://github.com/RISHII7/pulse/pull/92) (`feature/plans-and-subscriptions`)
 
 A product that is sold needs a catalog, a price that is never a float, and a subscription for
 every organization that says where it is in its life. Pulse now has a billing service. It
