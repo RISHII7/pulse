@@ -1908,4 +1908,38 @@ sub-features, each recorded below with its own pull request and commit links.
 - **`api/checks.http`**: Hank signs up and Globex exists, a second tenant next to Ada and Acme.
   ([`59ffa64`](https://github.com/RISHII7/pulse/commit/59ffa64))
 
+#### Billing epic (`epic/billing`)
+
+What Pulse charges for, and what each organization pays. This epic starts from `develop`,
+which already holds the Foundations epic, the Identity and Access epic and the Events and
+Background Work epic. Each feature below is recorded with its own pull request and commit
+links.
+
+##### Plans and Subscriptions (`feature/plans-and-subscriptions`)
+
+A product that is sold needs a catalog, a price that is never a float, and a subscription for
+every organization that says where it is in its life. Pulse now has a billing service. It
+holds the plans and their prices, in whole cents. Every new organization gets a trial of Pro
+for two weeks, started by the event that says it signed up. A subscription moves through a
+small set of states (trialing, active, past due and canceled) by rules that are written in
+one place and proved with tables of cases. An organization can start paying, move up to a
+bigger plan and pay only for the time that is left, move down at the end of its period, or
+cancel and take it back. It is built from sub-features, each recorded below with its own
+pull request and commit links.
+
+###### Money as whole cents: [#85](https://github.com/RISHII7/pulse/pull/85) (`feature/money`)
+
+An amount of money that is never a float, and the only place where one is rounded.
+
+- **`Money`** (`internal/platform/money/money.go`): an amount in minor units, cents for USD,
+  in an `int64`, and its currency. `Add` and `Sub` refuse two currencies with `ErrCurrency`.
+  `Allocate` splits an amount in proportion to weights, rounds every part down and gives the
+  cents that are left one each to the first parts, so the parts add up to the amount
+  exactly. `String` reads an amount as `19.64 USD`.
+  ([`f202878`](https://github.com/RISHII7/pulse/commit/f202878))
+- **Tests** (`internal/platform/money/money_test.go`): adding, subtracting and reading
+  amounts, currencies that never mix, and five ways of splitting an amount, each worked out
+  by hand.
+  ([`e5f3a88`](https://github.com/RISHII7/pulse/commit/e5f3a88))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
