@@ -1858,4 +1858,17 @@ sub-features, each recorded below with its own pull request and commit links.
   delete from the outbox.
   ([`81791f5`](https://github.com/RISHII7/pulse/commit/81791f5))
 
+###### A sweeper for the outbox: [#80](https://github.com/RISHII7/pulse/pull/80) (`feature/outbox-sweeper`)
+
+- **The `Sweeper`** (`internal/monitor/sweep.go`): deletes the outbox rows that were published
+  more than five minutes ago, through `prune_outbox`, a thousand at a time, so no lock is held
+  for long. Every copy can run one, and only one works at a time: the sweep chore is taken by
+  the copy whose `UPDATE` moves its due time a minute on. It looks every ten seconds and logs
+  one line per sweep, with how many rows it deleted.
+  ([`1f10728`](https://github.com/RISHII7/pulse/commit/1f10728))
+- **Tests of the sweep** (`internal/monitor/sweep_test.go`): more than two batches of old rows
+  go, the recent ones and the ones that never went out stay, and two sweepers asking for the
+  chore at the same moment leave exactly one with it.
+  ([`d588138`](https://github.com/RISHII7/pulse/commit/d588138))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
