@@ -1992,4 +1992,30 @@ Where billing keeps what it sells and what each organization pays for. Nothing u
   `make migrate` runs it.
   ([`e8ee3f3`](https://github.com/RISHII7/pulse/commit/e8ee3f3))
 
+###### The rules of a subscription: [#88](https://github.com/RISHII7/pulse/pull/88) (`feature/subscription-rules`)
+
+What a subscription is, how it moves, and what a change of price costs, as plain functions with
+no database in them.
+
+- **States** (`internal/billing/states.go`): a status of trialing, active, past due or
+  canceled, and whether it stops when the period ends. `Next` is the one place that moves a
+  subscription: a canceled one refuses everything, and a cancel takes effect at the end of the
+  period it was asked for, not before.
+  ([`e8a95d0`](https://github.com/RISHII7/pulse/commit/e8a95d0))
+- **Every state meets every event** (`states_test.go`): 49 pairs tried against a table of the
+  22 moves that are allowed, and the other 27 must be refused.
+  ([`4509823`](https://github.com/RISHII7/pulse/commit/4509823))
+- **What a subscription is made of** (`internal/billing/billing.go`): `Interval` and the end of
+  its period (a month from the 31st is the last day of a shorter month), `Price`,
+  `Subscription`, and the four errors billing speaks in.
+  ([`90af9e2`](https://github.com/RISHII7/pulse/commit/90af9e2))
+- **`Quote`** (`internal/billing/quote.go`): what moving to another price costs. A move up
+  happens now and credits the unused part of the old price by whole seconds, a move down waits
+  for the period to end, and a trial costs nothing. Every amount is whole cents, rounded in
+  `money.Allocate` and nowhere else.
+  ([`b197a47`](https://github.com/RISHII7/pulse/commit/b197a47))
+- **Tests of the quote** (`quote_test.go`): ten cases worked out by hand in cents, and the
+  ends of months and years.
+  ([`b717d87`](https://github.com/RISHII7/pulse/commit/b717d87))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
