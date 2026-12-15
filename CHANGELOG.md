@@ -20,9 +20,9 @@ once it has a first release.
 ## [Unreleased]
 
 Pulse has no release yet. The `main` branch holds only the project's front-door
-and governance files. Code arrives with the first release. The Foundations epic and
-the Identity and Access epic have been merged into `develop`, and `main` is not
-updated until a release is cut from it.
+and governance files. Code arrives with the first release. The Foundations epic, the
+Identity and Access epic and the Events and Background Work epic have been merged into
+`develop`, and `main` is not updated until a release is cut from it.
 
 ### Added
 
@@ -1301,12 +1301,19 @@ The door a browser knocks on learns both ways in.
 - **`api/gateway.http`**: now tells the story of a second factor and of single sign-on.
   ([`ddd2e2a`](https://github.com/RISHII7/pulse/commit/ddd2e2a))
 
-#### Events and Background Work epic (`epic/events-and-background-work`)
+#### Events and Background Work epic: [#84](https://github.com/RISHII7/pulse/pull/84) (`epic/events-and-background-work`)
 
 How services tell each other what happened, and the work that happens because of it,
 without a request to wait on. This epic starts from `develop`, which already holds the
-Foundations epic and the Identity and Access epic. Each feature below is recorded with
-its own pull request and commit links.
+Foundations epic and the Identity and Access epic. It brings four features. Events you can
+trust: events that travel through NATS JetStream and are neither lost nor handled twice,
+and a service that listens. Monitors and checks: the product itself, monitors of a
+customer's addresses and the checks of them, behind a guard that lets Pulse connect to
+public addresses only. Scheduling checks at scale: checks that run by themselves, on as
+many probers as are started, from a work queue that retries what failed and parks what
+cannot be done. Fair scheduling and housekeeping: a scheduler that shares the probers
+between organizations and keeps the queue short, and a sweeper that clears the outbox.
+Each feature below is recorded with its own pull request and commit links.
 
 ##### Events You Can Trust: [#58](https://github.com/RISHII7/pulse/pull/58) (`feature/events-you-can-trust`)
 
