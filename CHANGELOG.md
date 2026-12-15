@@ -1871,4 +1871,26 @@ sub-features, each recorded below with its own pull request and commit links.
   chore at the same moment leave exactly one with it.
   ([`d588138`](https://github.com/RISHII7/pulse/commit/d588138))
 
+###### Fair claiming, a short queue, and a sweeper in the prober: [#81](https://github.com/RISHII7/pulse/pull/81) (`feature/fair-claiming`)
+
+- **Fair claiming** (`internal/monitor/queries/schedule.sql`, `db/schedule.sql.go`,
+  `db/models.go`): `ClaimDue` puts every tenant's due turns in a line of their own, behind
+  the turns that tenant already has in flight, and takes the best places first, so a tenant
+  with one monitor is claimed in the first claim whatever the others have waiting. A tenant has
+  at most 24 turns out at once. `TurnDone` is new, and the generated code is regenerated from
+  the query and the two migrations.
+  ([`69e1210`](https://github.com/RISHII7/pulse/commit/69e1210))
+- **Results give places back** (`internal/monitor/checks.go`): `Record` clears the turn's claim
+  in the same transaction as the result. A turn with no result stops counting after two
+  minutes.
+- **A short queue** (`internal/monitor/scheduler.go`): `NewScheduler` takes a `Queue` and
+  claims what a hundred jobs leave room for, every 250 ms, and nothing when the queue is full.
+  The turns that are due wait in the schedule until there is room.
+- **The prober** (`cmd/prober/main.go`): gives the scheduler its worker as the queue, and
+  starts the sweeper.
+- **Tests** (`internal/monitor/fair_test.go`, `scheduler_test.go`): a tenant with one monitor
+  is claimed next to one with two thousand, a tenant is held to 24 in flight and gets a place
+  back with a result or after two minutes, a full queue gets nothing and a queue with room
+  gets what fits, and two schedulers over twenty tenants still give every turn exactly one job.
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
