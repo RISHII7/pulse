@@ -1961,4 +1961,35 @@ What billing says, and what it can be asked. Nothing serves or calls it yet.
   directory reproduces every generated file.
   ([`fffb67c`](https://github.com/RISHII7/pulse/commit/fffb67c))
 
+###### The database of billing: [#87](https://github.com/RISHII7/pulse/pull/87) (`feature/billing-database`)
+
+Where billing keeps what it sells and what each organization pays for. Nothing uses it yet.
+
+- **Roles and database** (`deploy/postgres/init.sql`): `billing_owner`, which runs the
+  migrations, `billing_app`, which the service runs as, and the `billing` database, which
+  nobody else can connect to. The script runs once, when the volume is made.
+  ([`f797f77`](https://github.com/RISHII7/pulse/commit/f797f77))
+- **The catalog** (`internal/billing/migrations/00001_catalog.sql`): `plans`, `prices` and the
+  `catalog` view. Starter, Pro and Business, monthly and yearly, in whole cents of USD. A price
+  is never edited, only one is on offer for a plan, an interval and a currency, and the service
+  can read the catalog and not change it.
+  ([`a58f36d`](https://github.com/RISHII7/pulse/commit/a58f36d))
+- **Subscriptions and pending charges** (`00002_subscriptions.sql`): one live subscription per
+  organization, a status of trialing, active, past due or canceled, a downgrade that waits in
+  `next_price_id`, and the charges that an invoice will pick up, with a credit as a negative
+  amount. Both tables are behind row-level security on `app.tenant_id`, and a charge cannot
+  point at another tenant's subscription.
+  ([`3882596`](https://github.com/RISHII7/pulse/commit/3882596))
+- **The outbox and handled events** (`00003_events.sql`): the events billing publishes, which
+  the service can add and mark published but not edit or delete, and a record of every event a
+  consumer has handled.
+  ([`8d5deed`](https://github.com/RISHII7/pulse/commit/8d5deed))
+- **Queries and generated code** (`sqlc.yaml`, `internal/billing/queries`,
+  `internal/billing/db`): reading the catalog, starting a trial, reading and locking a
+  subscription, saving it, and adding a charge. `sqlc diff` is clean.
+  ([`e907747`](https://github.com/RISHII7/pulse/commit/e907747))
+- **`migrate billing`** (`cmd/migrate/main.go`, `Makefile`): `cmd/migrate` knows the name, and
+  `make migrate` runs it.
+  ([`e8ee3f3`](https://github.com/RISHII7/pulse/commit/e8ee3f3))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
