@@ -2069,4 +2069,16 @@ Plans and the subscription, behind the door that decides who somebody is.
   organization, and a refusal from billing coming back word for word.
   ([`72c90b0`](https://github.com/RISHII7/pulse/commit/72c90b0))
 
+###### Trying billing by hand: [#91](https://github.com/RISHII7/pulse/pull/91) (`feature/try-billing-by-hand`)
+
+- **`api/billing.sh`**: every subscription and every pending charge of every tenant, read from
+  the database as the superuser of a laptop. A tenant is shown by the last six characters of
+  its id.
+  ([`eb45ee0`](https://github.com/RISHII7/pulse/commit/eb45ee0))
+- **`api/billing.http`**: a story for an editor's HTTP client. The pricing page, a trial that
+  starts by itself, a preview and the move up that costs the same, a cancel and its undo, an
+  admin who may read the subscription and not change it, and a second organization with its
+  own trial.
+  ([`c513887`](https://github.com/RISHII7/pulse/commit/c513887))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
