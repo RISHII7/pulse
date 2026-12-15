@@ -2018,4 +2018,35 @@ no database in them.
   ends of months and years.
   ([`b717d87`](https://github.com/RISHII7/pulse/commit/b717d87))
 
+###### The billing service: [#89](https://github.com/RISHII7/pulse/pull/89) (`feature/billing-service`)
+
+The service that joins the contract, the database and the rules. Every new organization now
+gets a trial of Pro for two weeks.
+
+- **The `Store`** (`internal/billing/store.go`): reads the catalog and the organization's
+  subscription, starts a trial from the sign-up event, applies an event to a subscription,
+  moves it to another price, and writes what a change costs as pending charges and the event
+  that says so, in one transaction, with the subscription locked so that two changes take
+  turns.
+  ([`3e5cfe3`](https://github.com/RISHII7/pulse/commit/3e5cfe3))
+- **A trial for every sign-up** (`trials_test.go`): the same event delivered again and again is
+  one trial, of Pro, from the moment of the sign-up for 14 days. The test fails on Windows most
+  of the time, because it compares a time with nanoseconds to one that Postgres has rounded to
+  microseconds, which is a fault of the test and not of the service.
+  ([`68de19a`](https://github.com/RISHII7/pulse/commit/68de19a))
+- **The `Handler`** (`handler.go`): the seven calls of `BillingService`, each reading the clock
+  once, and one function that gives every error of billing the status a caller can act on.
+  ([`b5e70cb`](https://github.com/RISHII7/pulse/commit/b5e70cb))
+- **`Mount`** (`service.go`): serves the contract on a server, behind the interceptors that
+  enforce who may call what.
+  ([`daea762`](https://github.com/RISHII7/pulse/commit/daea762))
+- **Tests of the service** (`billing_test.go`): a subscription's life through the handler, a
+  catalog the service cannot change, two tenant tables that never leak, every call refusing a
+  caller with no token, and the permission matrix.
+  ([`5ca4bfc`](https://github.com/RISHII7/pulse/commit/5ca4bfc))
+- **`cmd/billing`**: the program. It relays billing's events, consumes sign-ups to start trials,
+  checks tokens against the gateway's keys, serves the contract on `:8083`, and is not ready
+  without Postgres or NATS.
+  ([`6f28ce7`](https://github.com/RISHII7/pulse/commit/6f28ce7))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
