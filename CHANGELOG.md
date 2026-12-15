@@ -1942,4 +1942,23 @@ An amount of money that is never a float, and the only place where one is rounde
   by hand.
   ([`e5f3a88`](https://github.com/RISHII7/pulse/commit/e5f3a88))
 
+###### The billing contract: [#86](https://github.com/RISHII7/pulse/pull/86) (`feature/billing-contract`)
+
+What billing says, and what it can be asked. Nothing serves or calls it yet.
+
+- **Subjects** (`internal/platform/events/events.go`): `pulse.billing.subscription.created`,
+  `.changed` and `.canceled`, in the list of every subject.
+  ([`b81325e`](https://github.com/RISHII7/pulse/commit/b81325e))
+- **`SubscriptionChanged`** (`proto/pulse/billing/v1/events.proto`): the one message all three
+  subjects carry: the subscription's ID, plan, price and status, whether it stops at the end of
+  the period, and when the period ends. It has no amounts and nothing about how anybody pays,
+  because an event may be kept for a long time.
+  ([`51349ab`](https://github.com/RISHII7/pulse/commit/51349ab))
+- **`BillingService`** (`proto/pulse/billing/v1/billing.proto`, with its generated code): seven
+  calls. `ListPlans` is open; `GetSubscription` needs `billing:read`; `StartSubscription`,
+  `PreviewChange`, `ChangePrice`, `CancelSubscription` and `UndoCancel` need `billing:manage`.
+  Every amount is a whole number of cents with its currency. `buf generate` into an empty
+  directory reproduces every generated file.
+  ([`fffb67c`](https://github.com/RISHII7/pulse/commit/fffb67c))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
