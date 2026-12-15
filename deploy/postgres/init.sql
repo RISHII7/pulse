@@ -15,3 +15,25 @@ GRANT CONNECT ON DATABASE identity TO identity_app;
 \connect identity
 ALTER DEFAULT PRIVILEGES FOR ROLE identity_owner IN SCHEMA public
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO identity_app;
+
+-- notify gets the same: its own database, an owner for migrations, an app role to run as.
+\connect postgres
+CREATE ROLE notify_owner LOGIN PASSWORD 'notify_owner';
+CREATE ROLE notify_app LOGIN PASSWORD 'notify_app';
+CREATE DATABASE notify OWNER notify_owner;
+REVOKE ALL ON DATABASE notify FROM PUBLIC;
+GRANT CONNECT ON DATABASE notify TO notify_app;
+\connect notify
+ALTER DEFAULT PRIVILEGES FOR ROLE notify_owner IN SCHEMA public
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO notify_app;
+
+-- And monitor, the product itself: its own database, and its own two roles.
+\connect postgres
+CREATE ROLE monitor_owner LOGIN PASSWORD 'monitor_owner';
+CREATE ROLE monitor_app LOGIN PASSWORD 'monitor_app';
+CREATE DATABASE monitor OWNER monitor_owner;
+REVOKE ALL ON DATABASE monitor FROM PUBLIC;
+GRANT CONNECT ON DATABASE monitor TO monitor_app;
+\connect monitor
+ALTER DEFAULT PRIVILEGES FOR ROLE monitor_owner IN SCHEMA public
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO monitor_app;

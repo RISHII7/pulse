@@ -20,9 +20,9 @@ once it has a first release.
 ## [Unreleased]
 
 Pulse has no release yet. The `main` branch holds only the project's front-door
-and governance files. Code arrives with the first release. The Foundations epic and
-the Identity and Access epic have been merged into `develop`, and `main` is not
-updated until a release is cut from it.
+and governance files. Code arrives with the first release. The Foundations epic, the
+Identity and Access epic and the Events and Background Work epic have been merged into
+`develop`, and `main` is not updated until a release is cut from it.
 
 ### Added
 
@@ -1300,5 +1300,612 @@ The door a browser knocks on learns both ways in.
   ([`2aa2ccc`](https://github.com/RISHII7/pulse/commit/2aa2ccc))
 - **`api/gateway.http`**: now tells the story of a second factor and of single sign-on.
   ([`ddd2e2a`](https://github.com/RISHII7/pulse/commit/ddd2e2a))
+
+#### Events and Background Work epic: [#84](https://github.com/RISHII7/pulse/pull/84) (`epic/events-and-background-work`)
+
+How services tell each other what happened, and the work that happens because of it,
+without a request to wait on. This epic starts from `develop`, which already holds the
+Foundations epic and the Identity and Access epic. It brings four features. Events you can
+trust: events that travel through NATS JetStream and are neither lost nor handled twice,
+and a service that listens. Monitors and checks: the product itself, monitors of a
+customer's addresses and the checks of them, behind a guard that lets Pulse connect to
+public addresses only. Scheduling checks at scale: checks that run by themselves, on as
+many probers as are started, from a work queue that retries what failed and parks what
+cannot be done. Fair scheduling and housekeeping: a scheduler that shares the probers
+between organizations and keeps the queue short, and a sweeper that clears the outbox.
+Each feature below is recorded with its own pull request and commit links.
+
+##### Events You Can Trust: [#58](https://github.com/RISHII7/pulse/pull/58) (`feature/events-you-can-trust`)
+
+A service can say that something happened, and another service can act on it, without
+either waiting for the other and without losing the event or acting on it twice. Events
+travel through NATS JetStream in an envelope that names the organization they belong to.
+The service that publishes writes the event into an outbox in the same transaction as
+the change, and a relay publishes it afterwards, so an event exists when its change
+does. The service that listens records each event it has handled in the same
+transaction as its own work, so a second delivery changes nothing. The first event is
+`OrganizationCreated`, and the first listener sends the owner a welcome email. It is
+built from sub-features, each recorded below with its own pull request and commit links.
+
+###### Event contracts: [#52](https://github.com/RISHII7/pulse/pull/52) (`feature/event-contracts`)
+
+The shape of an event, and the first one. Nothing imports them yet.
+
+- **The envelope** (`proto/pulse/events/v1/envelope.proto`): what every event travels in.
+  `id` is a UUIDv7, and a consumer that has seen it has seen the event. `type` is the
+  subject it was published on, which says which message is in the payload. `tenant_id`
+  is the organization it belongs to: background work has no request and no token, so
+  this is where it learns whose event it holds. `time` is when it happened, which can be
+  long before it is delivered. `payload` is the bytes of the event's own message. It is
+  in a package of its own, because it belongs to every service.
+  ([`6111b62`](https://github.com/RISHII7/pulse/commit/6111b62))
+- **`OrganizationCreated`** (`proto/pulse/identity/v1/events.proto`): published on
+  `pulse.identity.organization.created` when somebody signs up and a new tenant exists.
+  It carries the organization's ID, name and slug, and the owner's ID and email address.
+  The file states the rule for every event after it: an event may be kept for a long
+  time, so no token, no link and no password ever goes into one. `buf generate` into an
+  empty directory reproduces both generated files.
+  ([`dfb04bc`](https://github.com/RISHII7/pulse/commit/dfb04bc))
+
+###### NATS in the stack: [#53](https://github.com/RISHII7/pulse/pull/53) (`feature/nats-infrastructure`)
+
+The broker, and the setting that points to it. Nothing uses either yet.
+
+- **A `nats` service** (`docker-compose.yml`): `nats:2.15.3-alpine`, pinned, with JetStream
+  on and its store in `/data`. A plain NATS subject forgets a message the moment nobody is
+  listening, and a JetStream stream keeps it until it is acknowledged. Port 4222 is where
+  services connect, 8222 is the server's own monitoring page, and the health check asks
+  its `/healthz`. The lists of the services that were there already gain a space inside
+  their brackets, and their values are unchanged.
+  ([`4dda65a`](https://github.com/RISHII7/pulse/commit/4dda65a))
+- **`NATS_URL`** (`internal/platform/config`): `Config.NATSURL` and a `config.NATS` need,
+  next to `Redis` and `Mail`. It defaults to `nats://localhost:4222` on a laptop, and in
+  prod a service that needs it and has none fails at start-up with the other missing
+  settings.
+  ([`abc9ed9`](https://github.com/RISHII7/pulse/commit/abc9ed9))
+
+###### Background work in the server: [#54](https://github.com/RISHII7/pulse/pull/54) (`feature/server-background-tasks`)
+
+A service can run something all the time next to its HTTP server.
+
+- **`Server.Go(name, run)`** (`internal/platform/server`): registers a piece of background
+  work, such as a relay or a consumer. `Run` starts every task beside the listener, and
+  the server and its tasks stop together, whichever goes first. A normal stop shuts the
+  HTTP server down and then waits for every task to return. A task that fails stops the
+  whole service, and `Run` returns its error with the task's name, so a relay that has
+  died cannot sit behind a `/healthz` that still says "ok". A service with no tasks
+  behaves as before.
+  ([`2ece88b`](https://github.com/RISHII7/pulse/commit/2ece88b))
+
+###### The events package: [#55](https://github.com/RISHII7/pulse/pull/55) (`feature/events-package`)
+
+The one package every service publishes and listens with. Nothing calls it yet.
+
+- **A connection and a stream** (`internal/platform/events/events.go`): `Connect` returns a
+  `Bus` without waiting for NATS, and retries for as long as the service runs, so a
+  service starts with the broker away. It keeps no reconnect buffer: while NATS is away a
+  publish fails at once, because the outbox and not memory is the copy of an event. One
+  stream, `PULSE`, holds every `pulse.>` subject, with file storage, thirty days and a
+  two-minute duplicate window. `encode` and `decode` wrap an event in the envelope, and a
+  reader refuses an envelope with no ID or no tenant. `publish` waits until JetStream has
+  stored the event and sends its ID as `Nats-Msg-Id`, so a repeat is dropped. It brings
+  `nats.go` into `go.mod`.
+  ([`dbc2e7c`](https://github.com/RISHII7/pulse/commit/dbc2e7c))
+- **An outbox and a relay** (`outbox.go`): `Add` writes an event into the service's outbox
+  inside the caller's transaction, with the transaction's own tenant, so an event exists
+  when its change does and never if it rolls back. A `Relay` publishes the outbox, a
+  hundred rows at a time with `FOR UPDATE SKIP LOCKED` so two relays do not collide, marks
+  what went out in the same transaction, and never gives up on a row. `LISTEN`/`NOTIFY`
+  wakes it, and a lost notification costs five seconds. Rows leave in order of their IDs,
+  and the code says that this is not a promise of order.
+  ([`e481f3d`](https://github.com/RISHII7/pulse/commit/e481f3d))
+- **A consumer** (`consume.go`): a durable JetStream consumer for one subject.
+  `Handle` records `(consumer, event id)` in `processed_events` in the same transaction as
+  the handler's own writes, as the event's tenant, so an event is handled once however
+  many times it is delivered. A failed event waits one, two, five and fifteen seconds
+  for its next try, and after the fifth it is parked with a reason. One that cannot be
+  read is parked at once.
+  ([`5fefe18`](https://github.com/RISHII7/pulse/commit/5fefe18))
+- **Tests**: `TestEnvelope` and `TestEnvelopeNeedsATenant`, and `natstest.Connect`, which
+  gives integration tests the Compose NATS and skips them, saying why, when there is none.
+  ([`0645fea`](https://github.com/RISHII7/pulse/commit/0645fea))
+
+###### Identity publishes through an outbox: [#56](https://github.com/RISHII7/pulse/pull/56) (`feature/identity-outbox`)
+
+Identity becomes a publisher.
+
+- **The `outbox` table** (migration `00011_outbox.sql`): where an event waits, with a
+  UUIDv7 `id`, the `tenant_id`, the `type`, the `payload`, `created_at` and a
+  `published_at` that is null until the relay has sent it. A partial index holds only the
+  rows that still wait. There is no row policy, on purpose, because the relay publishes for
+  every tenant. What protects it is that no query of ours reads it and that `identity_app`
+  can add a row and mark one published and nothing else: `UPDATE` and `DELETE` are
+  revoked, and `UPDATE` is granted back on `published_at` alone. Applied, taken down and
+  applied again on an empty database with no error.
+  ([`63ddc3f`](https://github.com/RISHII7/pulse/commit/63ddc3f))
+- **A sign-up announces itself** (`auth_store.go`, `auth_test.go`): in the transaction that
+  creates the user, the organization and the owner's membership, `SignUp` adds an
+  `OrganizationCreated` event through `events.Add`, so the two cannot disagree and `SignUp`
+  never waits for NATS. The test helper's cleanup marks its tenant's event published, so
+  nothing it made can be sent later.
+  ([`f733d5a`](https://github.com/RISHII7/pulse/commit/f733d5a))
+- **Tests** (`outbox_test.go`): an event is gone with a rollback and exists once after a
+  commit, a sign-up that works leaves one event with the right contents and one that fails
+  leaves none, the application's role cannot change or delete an event, two relays side by
+  side publish 250 rows exactly once between them, and a committed event wakes a waiting
+  relay within two seconds.
+  ([`b318cc5`](https://github.com/RISHII7/pulse/commit/b318cc5))
+- **The relay runs in the service** (`cmd/identity/main.go`): identity asks for
+  `config.NATS`, connects a `Bus`, and registers the relay as background work. There is no
+  readiness check for NATS, because identity serves without it and the outbox waits.
+  ([`f441887`](https://github.com/RISHII7/pulse/commit/f441887))
+
+###### The notify service: [#57](https://github.com/RISHII7/pulse/pull/57) (`feature/notify-service`)
+
+The service on the other end, and the first consumer.
+
+- **A database of its own** (`deploy/postgres/init.sql`): `notify_owner` owns it and runs
+  migrations, `notify_app` owns nothing and runs the service, default privileges give the
+  app role the rows of whatever the owner creates, and nobody else may connect. It runs
+  only on a new Postgres volume. Checked on a throwaway container.
+  ([`7c40a17`](https://github.com/RISHII7/pulse/commit/7c40a17))
+- **`processed_events`** (`internal/notify/migrations/00001_processed_events.sql`): a primary
+  key on `(consumer, event_id)`, the record that makes a consumer handle an event once.
+  `cmd/migrate` knows `notify`, and `make migrate` runs `identity notify`. Applied, taken
+  down and applied again with no error.
+  ([`077d4c0`](https://github.com/RISHII7/pulse/commit/077d4c0))
+- **The welcome** (`internal/notify/mail.go`, `welcome.go`): a `Mailer` interface and an
+  SMTP one that gives up when its context does, and `Welcome`, the handler for
+  `pulse.identity.organization.created`, which sends the owner "Welcome to Pulse, <name>"
+  as the last thing before the commit. If sending fails, the record rolls back and the
+  event comes round again. The organization's name is escaped for HTML.
+  ([`0312f15`](https://github.com/RISHII7/pulse/commit/0312f15))
+- **Tests** (`welcome_test.go`): the same event three times is one email, and works as the
+  tenant in the envelope, and a failed send leaves the event unrecorded so that its second
+  try counts as the first.
+  ([`b0a31ac`](https://github.com/RISHII7/pulse/commit/b0a31ac))
+- **`cmd/notify`**: reads `config.Database`, `config.NATS` and `config.Mail`, listens on
+  `:8086`, and has a readiness check for NATS, unlike identity, because it cannot work
+  without the broker. It registers the `notify-welcome` consumer as background work.
+  ([`328c740`](https://github.com/RISHII7/pulse/commit/328c740))
+- **`api/inbox.sh`**: lists who has mail in Mailpit, one line each.
+  ([`3a2453f`](https://github.com/RISHII7/pulse/commit/3a2453f))
+- **`api/gateway.http`**: now tells a story about events, with the broker, the notify
+  service and the mail server away.
+  ([`3bd1272`](https://github.com/RISHII7/pulse/commit/3bd1272))
+
+##### Monitors and Checks: [#68](https://github.com/RISHII7/pulse/pull/68) (`feature/monitors-and-checks`)
+
+The product itself. An organization gives Pulse the address of something it runs, and Pulse
+visits it and says whether it is up, and where the time went. A check is one visit: it
+records the status code, why it failed in words a customer can read, the address that was
+really connected to, and five durations (DNS, connect, TLS, first byte and total). A
+monitor keeps what its latest check found, and when that changes, down or back up, an event
+is added in the same transaction. Pulse sends requests to addresses that somebody else
+chose, so every connection goes through a guard that only opens public addresses. Checks
+run when somebody asks for one: nothing runs them on a schedule yet. It is built from
+sub-features, each recorded below with its own pull request and commit links.
+
+###### The monitor contract: [#59](https://github.com/RISHII7/pulse/pull/59) (`feature/monitor-contract`)
+
+What the product says and what it is asked, written down before any of it runs.
+Nothing imports it yet.
+
+- **The events** (`proto/pulse/monitor/v1/events.proto`): `MonitorDown` (monitor ID, name,
+  why, when it was checked) for a monitor that a check found down when it was not down
+  before, and `MonitorUp` for one that answers again. Neither carries the monitor's URL:
+  an address can have a key in it, and an event may stay in the stream for 30 days.
+  ([`8cb7711`](https://github.com/RISHII7/pulse/commit/8cb7711))
+- **`MonitorService`** (`proto/pulse/monitor/v1/monitors.proto`): `Monitor` and `Check`
+  messages and nine calls. Create, update, pause, resume and delete a monitor, and `RunCheck`
+  need `monitors:write`. Get, list and `ListChecks` need `monitors:read`. `RunCheck` needs the
+  write permission because it makes Pulse send a request. `ListChecks` takes a limit: 20 when
+  it is zero, and never more than 100. Both permissions were already in the catalog.
+  ([`f6a794a`](https://github.com/RISHII7/pulse/commit/f6a794a))
+- **The subjects** (`internal/platform/events`): `pulse.monitor.monitor.down` and
+  `pulse.monitor.monitor.up`.
+  ([`32bce15`](https://github.com/RISHII7/pulse/commit/32bce15))
+
+###### A guard on outgoing connections: [#60](https://github.com/RISHII7/pulse/pull/60) (`feature/egress-guard`)
+
+The rule that stops a customer from using Pulse to reach what is inside its network.
+Nothing uses it yet.
+
+- **The guard** (`internal/platform/egress`): a `net.Dialer` hook that refuses a connection
+  unless its address is public, whatever name it came from. It runs after the name is
+  resolved and before the first packet leaves, so it also catches a name that resolves to an
+  internal address, a name that changes its answer between two lookups, and a redirect. The
+  ranges that are not the public internet each have a name (loopback, private, link-local,
+  carrier-grade NAT and the rest), so a refusal says what the address is. IPv4 inside IPv6 is
+  unmapped first, and the IPv6 ranges that carry an IPv4 address are refused whole. An
+  allowance is one address and one port, for a laptop, and is empty by default.
+  ([`8cdd2f4`](https://github.com/RISHII7/pulse/commit/8cdd2f4))
+- **Tests** (`egress_test.go`): 33 addresses on both sides of the boundaries, the allowance and
+  its neighbours, DNS rebinding against a real name server that changes its answer, and the
+  hook's refusal of anything that is not an IP and a port.
+  ([`677a27a`](https://github.com/RISHII7/pulse/commit/677a27a))
+
+###### Settings for the product, and a call that can wait longer: [#61](https://github.com/RISHII7/pulse/pull/61) (`feature/platform-for-monitors`)
+
+Two shared pieces that the product needs. Nothing reads or calls them yet.
+
+- **`MONITOR_URL` and `EGRESS_ALLOW`** (`internal/platform/config`): `config.Monitor` is a
+  new Need, so a service that talks to monitor must have `MONITOR_URL` in prod, and in dev it
+  defaults to `http://localhost:8082`. `EGRESS_ALLOW` is the allowance for the egress guard:
+  exact addresses with ports, parsed into `Config.EgressAllow`, and empty by default. A name,
+  a bare IP, a range or `*` is an error. Prod refuses it, whichever service reads it.
+  ([`dddf986`](https://github.com/RISHII7/pulse/commit/dddf986))
+- **`rpc.WithTimeout`** (`internal/platform/rpc`): one call can ask for more than the two
+  seconds every call gets. It is a context value, so the next call on the same client is back
+  to the default, and a caller with less time left keeps its own deadline. A check by hand
+  will use it, since it waits on a customer's server.
+  ([`624c992`](https://github.com/RISHII7/pulse/commit/624c992))
+
+###### A database for the product: [#62](https://github.com/RISHII7/pulse/pull/62) (`feature/monitor-database`)
+
+Where monitors and what was found about them are kept. Nothing connects to it yet.
+
+- **A database of its own** (`deploy/postgres/init.sql`): `monitor_owner` owns it and runs
+  migrations, `monitor_app` owns nothing and runs the service, default privileges give the
+  app role the rows of whatever the owner creates, and nobody else may connect. It runs only
+  on a new Postgres volume. Checked on a throwaway container.
+  ([`1ec9cd5`](https://github.com/RISHII7/pulse/commit/1ec9cd5))
+- **The schema** (`internal/monitor/migrations`): `monitors`, with the settings and what the
+  latest check found, `check_results`, one row per visit with a status, a reason and five
+  durations in microseconds, and an `outbox` like identity's. Row-level security is enabled
+  and forced on the first two. A result belongs to a monitor of the same tenant and goes
+  when it goes. Applied, taken down and applied again with no error.
+  ([`c4f2d45`](https://github.com/RISHII7/pulse/commit/c4f2d45))
+- **`cmd/migrate monitor`**: the migrations are compiled into the binary, and `make migrate`
+  now runs `identity notify monitor`. Run with goose against a scratch database.
+  ([`a1ac29a`](https://github.com/RISHII7/pulse/commit/a1ac29a))
+- **Identity's generated models** (`internal/identity/db/models.go`): the `Outbox` struct that
+  `sqlc diff` had been reporting as missing since identity's outbox arrived.
+  ([`43d670e`](https://github.com/RISHII7/pulse/commit/43d670e))
+- **Queries** (`internal/monitor/queries`, `internal/monitor/db`): ten, each naming the
+  tenant, with the Go that `sqlc` generates from them. `LockMonitor` takes a row lock, so two
+  checks of one monitor take turns. `sqlc.yaml` has a second database, and `sqlc diff` is
+  clean for both.
+  ([`3d32687`](https://github.com/RISHII7/pulse/commit/3d32687))
+
+###### The probe: [#63](https://github.com/RISHII7/pulse/pull/63) (`feature/check-probe`)
+
+One visit to a customer's address, and what it found. Nothing calls it yet.
+
+- **The probe** (`internal/monitor/probe`): a `Prober` takes a `Target` (URL, timeout, the
+  status that counts as up) and always returns a `Result`: up or down, the status code, why
+  in words a customer can read, the address really connected to, and DNS, connect, TLS,
+  first-byte and total durations. Every connection goes through the egress guard, redirects
+  included. It opens a new connection for every visit, uses no proxy and no cookies, verifies
+  certificates, follows at most three redirects and reads at most 1 MiB of the body, which it
+  throws away. A timeout says what it was waiting for.
+  ([`5f73a5c`](https://github.com/RISHII7/pulse/commit/5f73a5c))
+- **Tests** (`probe_test.go`): an up visit and its timings, a certificate nobody trusts, the
+  status rule, a timeout, a body that never ends, and four redirects, one of them to an
+  internal server that must not be reached. `TestRefused` fails on Windows: that system does
+  not resolve four of its seven spellings of 127.0.0.1 (`127.1`, `2130706433`, `0x7f.0.0.1`
+  and `0`), so they come back as a failed lookup and not as `refused: `. Nothing is visited.
+  ([`187ce25`](https://github.com/RISHII7/pulse/commit/187ce25))
+
+###### Monitors: create, read, change, pause and delete: [#64](https://github.com/RISHII7/pulse/pull/64) (`feature/monitors-crud`)
+
+Seven of the nine calls of `MonitorService`. Nothing mounts them yet.
+
+- **Monitors** (`internal/monitor`): a `Monitor` and its `Settings`, with the rules in one
+  function. A name of 1 to 100 characters, an `http` or `https` address with a host and no
+  user name or password in it, an interval from 30 seconds to a day and a timeout from 1 to 20
+  seconds, with defaults of a minute and ten seconds, and an expected status that is zero or
+  100 to 599. A store keeps them in a transaction for the caller's tenant, and a monitor of
+  another tenant is not found, which is the answer for one that does not exist, too. The
+  handlers check each request and give an error the code a caller can act on.
+  `monitor.go`, `store.go` and `handler.go` are one commit, because they cannot compile apart.
+  ([`658e0f1`](https://github.com/RISHII7/pulse/commit/658e0f1))
+- **Tests** (`monitor_test.go`): 17 cases for the rules, among them a 101-character name, a
+  password in an address, an interval that is too short and one that is too long, and what is
+  stored when the input is untidy.
+  ([`7a08de7`](https://github.com/RISHII7/pulse/commit/7a08de7))
+
+###### Checks, and the monitor service: [#65](https://github.com/RISHII7/pulse/pull/65) (`feature/monitor-checks-and-service`)
+
+The service, complete, and the program that runs it. Nothing calls it yet.
+
+- **Checks** (`internal/monitor/checks.go`): `RunCheck` visits a monitor's address with the
+  probe and stores what it found, and `ListChecks` returns the latest ones, newest first, 20
+  by default and never more than 100. `Store.Record` does four things in one transaction: it
+  locks the monitor, adds the result, sets the monitor's status, and adds an event to the
+  outbox when that status changed. No transaction is open while the visit waits. A late result
+  is kept and changes nothing. `MonitorDown` is added when a check finds a monitor down that
+  was not down before, and `MonitorUp` when it finds a down one up. A first check that finds
+  all well, and a second down in a row, add nothing.
+  ([`daa36a1`](https://github.com/RISHII7/pulse/commit/daa36a1))
+- **`Mount`** (`internal/monitor/service.go`): the nine routes of `MonitorService`, behind the
+  options the caller gives it.
+  ([`c427489`](https://github.com/RISHII7/pulse/commit/c427489))
+- **Tests** (`handler_test.go`), against the Compose Postgres as `monitor_app`: a monitor's
+  lifecycle, with a second tenant failing every call on the first's monitor, a check by hand
+  against a site that is up, then down, and then an address inside our network, the events,
+  a late result, tenant isolation for both tables, a token on every call, and every call with
+  every role. They are skipped when nothing listens on `localhost:5432`.
+  ([`42975e7`](https://github.com/RISHII7/pulse/commit/42975e7))
+- **`cmd/monitor`**: listens on `:8082`, reads `config.Database`, `config.JWKS` and
+  `config.NATS`, makes the egress guard from `EGRESS_ALLOW` and logs a warning for each
+  address in it, and runs the outbox relay as background work. It has a readiness check for
+  Postgres and none for NATS, as identity.
+  ([`e381724`](https://github.com/RISHII7/pulse/commit/e381724))
+
+###### Monitors and checks on the public API: [#66](https://github.com/RISHII7/pulse/pull/66) (`feature/monitors-through-the-gateway`)
+
+How a customer reaches the product.
+
+- **Nine routes** (`internal/gateway/monitors.go`, `checks.go`): `GET` and `POST /v1/monitors`,
+  `GET`, `PUT` and `DELETE /v1/monitors/{id}`, `POST` `/pause` and `/resume`, and `GET` and
+  `POST /v1/monitors/{id}/checks`. All are behind the session check. The gateway signs a token
+  for the monitor service that carries the session's tenant, user and permissions, so a body
+  cannot name another tenant, and one that tries is a 400. The service's refusals come back
+  with the same status and the same words. A check's durations are in milliseconds, with the
+  microseconds behind the point. A check by hand gets 25 seconds through
+  `rpc.WithTimeout`, and every other call keeps two. `gateway.New` takes a monitor client, and
+  `cmd/gateway` asks for `config.Monitor`, so it needs `MONITOR_URL` in prod. These files
+  change together, because none compiles without the others.
+  ([`4f92c6b`](https://github.com/RISHII7/pulse/commit/4f92c6b))
+- **Tests** (`monitors_test.go`): a request with no session never reaches the service, the
+  token it gets carries the session's tenant, a body naming a tenant is refused, a 403 and a
+  404 from the service come back as such, and a check's durations are in milliseconds.
+  ([`0287169`](https://github.com/RISHII7/pulse/commit/0287169))
+
+###### Trying it by hand: [#67](https://github.com/RISHII7/pulse/pull/67) (`feature/try-monitors-by-hand`)
+
+- **`pulse target`** (`cmd/pulse/target.go`): a small site for checks to visit on a laptop, on
+  `127.0.0.1:9900` or the address given with `-addr`. `/ok` answers 200, `/slow` answers after
+  `?wait=` and after three seconds when it does not say, `/broken` answers 500, `/moved`
+  redirects to a page of the same site, and `/inside` redirects to identity's port, which the
+  guard must refuse. Started on a spare port and visited with curl.
+  ([`c779088`](https://github.com/RISHII7/pulse/commit/c779088))
+- **`api/gateway.http`**: now tells the story of monitors and checks, in place of the events
+  story, whose five requests are gone from the file. Ada has her shop watched, Globex cannot
+  see it, pages that are slow, broken and moved, and then Hank tries identity, Postgres, an
+  address written as one number, a redirect to identity, and a cloud's metadata address.
+  ([`59d596f`](https://github.com/RISHII7/pulse/commit/59d596f))
+
+##### Scheduling Checks at Scale: [#77](https://github.com/RISHII7/pulse/pull/77) (`feature/scheduling-checks-at-scale`)
+
+Checks that run by themselves. Until now a check ran when somebody asked for one. Now every
+monitor that is not paused has a place on a schedule, with the time of its next turn. A
+scheduler claims the monitors whose turn has come and adds a job for each, in the same
+transaction that moves the monitor on to its next turn. Probers pick the jobs up from a
+work queue and do them, and any number of them can run at once: they share one queue, and
+each job goes to exactly one of them. A turn gets one result however many times its job is
+delivered. A job that keeps failing is tried five times and then parked in a stream of its
+own, where `pulse dead` lists it and can send it back. It is built from sub-features, each
+recorded below with its own pull request and commit links.
+
+###### The check job contract: [#69](https://github.com/RISHII7/pulse/pull/69) (`feature/check-job-contract`)
+
+- **`CheckJob`** (`proto/pulse/monitor/v1/jobs.proto`): the message that asks a prober to
+  check one monitor for one turn. It carries the monitor's ID and the turn (`due_at`), and
+  nothing else about the monitor: the prober reads the address and the settings when it does
+  the job, inside the job's own tenant. It travels in the same envelope as an event.
+  ([`6e22586`](https://github.com/RISHII7/pulse/commit/6e22586))
+- **Generated code** (`gen/pulse/monitor/v1/jobs.pb.go`): written by `buf generate`, and
+  identical to the output of a run into a scratch folder.
+  ([`f03bb07`](https://github.com/RISHII7/pulse/commit/f03bb07))
+
+###### A work queue for jobs: [#70](https://github.com/RISHII7/pulse/pull/70) (`feature/job-queue`)
+
+- **Two more streams** (`internal/platform/events/events.go`): `JOBS`, a work queue where a
+  job stays until one worker has acknowledged it, kept for at most a day, and `DEAD`, where
+  jobs that workers gave up on wait for a person, kept for 30 days. `PULSE` is unchanged. The
+  three are one list, and every service makes all of them the first time it uses the bus.
+  Also the `jobs.monitor.check` subject.
+  ([`fef1f94`](https://github.com/RISHII7/pulse/commit/fef1f94))
+- **`events.AddFor`** (`internal/platform/events/outbox.go`): adds an outbox event for work
+  that has no tenant of its own, like a scheduler, which names the tenant. `Add` is unchanged
+  and shares its code.
+  ([`ca1cc0b`](https://github.com/RISHII7/pulse/commit/ca1cc0b))
+- **The `Worker`** (`internal/platform/events/work.go`): does the jobs of one subject. Copies
+  of a service with the same worker name share one durable consumer, so each job goes to one
+  of them. It asks for a job only with a free slot, runs up to a given number at once, passes
+  the job's tenant to the handler, and keeps a started job alive with a heartbeat. A failed
+  job is tried again after 1, 2, 5 and 15 seconds. The fifth failure, a job that cannot be
+  read, and a job whose last try never answered are parked in `DEAD` with a reason.
+  ([`bcf74db`](https://github.com/RISHII7/pulse/commit/bcf74db))
+- **`Parked` and `Replay`** (`internal/platform/events/dead.go`): list what is in `DEAD`,
+  with the queue, the time, the tries, the reason and the job, and send a parked job back to
+  its queue as a new delivery. It is published first and deleted from `DEAD` after.
+  ([`ea50f37`](https://github.com/RISHII7/pulse/commit/ea50f37))
+- **A test of the worker** (`internal/platform/events/work_test.go`): a job that keeps
+  failing is tried five times and parked with its reason, and once the fault is gone it is
+  sent back and done, with the job's tenant on every try. Runs against the Compose NATS.
+  ([`b593d8c`](https://github.com/RISHII7/pulse/commit/b593d8c))
+
+###### A schedule for every monitor, and one result for every turn: [#71](https://github.com/RISHII7/pulse/pull/71) (`feature/schedule-database`)
+
+- **The `schedule` table** (`internal/monitor/migrations/00004_schedule.sql`): one row for
+  every monitor that is to be checked, with its tenant, its interval (`every`) and the time of
+  its next turn (`due_at`). A foreign key on tenant and monitor together, so a row can only
+  name a monitor and its own tenant, and the row goes when the monitor goes. An index on
+  `due_at` answers what is due, oldest first. No row-level security, like the outbox: the
+  scheduler reads every tenant, and the table holds only IDs and times. The monitors that
+  exist when it runs, the ones that are not paused, join the schedule in the same migration,
+  each first due at a random moment of its first interval.
+  ([`f1fdc51`](https://github.com/RISHII7/pulse/commit/f1fdc51))
+- **The turn of a result** (`internal/monitor/migrations/00005_turns.sql`): `check_results`
+  gets a `due_at`, empty for a check by hand, and a unique index on tenant, monitor and turn,
+  so a turn has at most one result, however many times its job is delivered.
+  ([`f9a4f5e`](https://github.com/RISHII7/pulse/commit/f9a4f5e))
+- **The queries and their generated code** (`internal/monitor/queries/schedule.sql`,
+  `checks.sql`, `internal/monitor/db/`): `Schedule`, `Unschedule` and `ClaimDue`, which takes
+  the due monitors oldest first with `FOR UPDATE SKIP LOCKED` and moves each on to the first
+  turn after now, so two schedulers never take the same turn and a missed turn is not owed.
+  `AddCheckResult` takes the turn and does nothing when the turn has a result already.
+  ([`dae1638`](https://github.com/RISHII7/pulse/commit/dae1638))
+
+###### The turn of a check, and a schedule that follows the monitors: [#72](https://github.com/RISHII7/pulse/pull/72) (`feature/schedule-follows-monitors`)
+
+- **`ErrRecorded`** (`internal/monitor/monitor.go`): what the store says when a turn has its
+  result already, next to `ErrNotFound`.
+  ([`20eb9e6`](https://github.com/RISHII7/pulse/commit/20eb9e6))
+- **`Record` takes the turn** (`internal/monitor/checks.go`, `handler_test.go`): `Record` gets
+  the turn a check was for, `nil` for a check by hand. A turn that has a result returns
+  `ErrRecorded` and the whole transaction rolls back: no second result, no change of status,
+  no second event. The existing tests pass `nil`.
+  ([`662bfef`](https://github.com/RISHII7/pulse/commit/662bfef))
+- **The schedule follows the monitors** (`internal/monitor/store.go`): in the transaction that
+  changes the monitor, `Create` and `Update` put it on the schedule with its interval, pausing
+  takes it off, resuming puts it back, and a paused monitor that is updated stays off. Delete
+  needs nothing: the row goes with the monitor.
+  ([`95d4c8a`](https://github.com/RISHII7/pulse/commit/95d4c8a))
+
+###### A scheduler, and a checker for one job: [#73](https://github.com/RISHII7/pulse/pull/73) (`feature/scheduler-and-jobs`)
+
+- **The `Scheduler`** (`internal/monitor/scheduler.go`): `Claim` takes the monitors that are
+  due, moves each on to its next turn and adds a check job for it to the outbox, all in one
+  transaction, so a claimed turn always has its job. `Run` claims every second, in batches of
+  500, and again at once after a full batch. When Postgres is away it logs one warning, and one
+  line when it is back. Any number of schedulers can run: they do not take the same turn.
+  ([`ce986d6`](https://github.com/RISHII7/pulse/commit/ce986d6))
+- **Tests of the schedule and the claim** (`internal/monitor/scheduler_test.go`): a monitor's
+  row follows it through creation, a change, pausing, a change while paused, resuming and
+  deletion, and two schedulers claiming 200 late monitors at once make 200 jobs for 200
+  different monitors, each moved on to a turn in the future.
+  ([`48eb09d`](https://github.com/RISHII7/pulse/commit/48eb09d))
+- **The `Checker`** (`internal/monitor/jobs.go`): does one check job, the function a worker
+  runs. It reads the monitor in the job's tenant, skips one that is gone or paused, visits its
+  address with no transaction open, and records the result for the job's turn. A turn that is
+  recorded already is not an error. A site that is down is a result, and only a failure to do
+  its own part, like a database that is away, is returned for another try.
+  ([`6d898fa`](https://github.com/RISHII7/pulse/commit/6d898fa))
+- **A test of a job** (`internal/monitor/jobs_test.go`): a job delivered twice gives one
+  result, and a job in another tenant's envelope that names a monitor visits nothing.
+  ([`b42f074`](https://github.com/RISHII7/pulse/commit/b42f074))
+
+###### The prober: [#74](https://github.com/RISHII7/pulse/pull/74) (`feature/prober-service`)
+
+- **`cmd/prober`**: a program that checks the monitors on their schedule. In one process it
+  runs the outbox relay, the scheduler, and a worker called `monitor-checks` that does up to
+  32 checks at the same time. It uses the monitor service's database, NATS and guard settings,
+  with the same refusal of `EGRESS_ALLOW` in prod, and has a health port of its own, `:8092`.
+  It is ready when Postgres and NATS answer, and it stays alive when they do not. Any number
+  of copies can run: they share one queue, and no two of them take the same turn. Started on
+  scratch resources: ready, not ready with NATS stopped and ready again a second after it
+  returned, and refused with `EGRESS_ALLOW` in prod.
+  ([`46edb5d`](https://github.com/RISHII7/pulse/commit/46edb5d))
+
+###### Seeing the jobs that were given up on: [#75](https://github.com/RISHII7/pulse/pull/75) (`feature/dead-letter-command`)
+
+- **`pulse dead`** (`cmd/pulse/dead.go`): lists the jobs in `DEAD`, oldest first: their number,
+  the time they were parked, their queue, their tries and their reason, cut at 64 characters,
+  and a count. **`pulse dead -replay`** sends every parked job back to the queue it came from,
+  as a new delivery with all its tries ahead of it. For use after the cause is fixed. Tried on
+  scratch resources: a job that failed five times was listed with its reason, `-replay` sent it
+  back, its turn was recorded, and the list was empty.
+  ([`5556a3d`](https://github.com/RISHII7/pulse/commit/5556a3d))
+- **Registered in the tool** (`cmd/pulse/main.go`): the `dead` subcommand, next to `target`
+  and `token`.
+  ([`ac2f954`](https://github.com/RISHII7/pulse/commit/ac2f954))
+
+###### Watching the prober at work: [#76](https://github.com/RISHII7/pulse/pull/76) (`feature/load-and-lateness-tools`)
+
+- **`api/seed.sh`**: adds as many monitors as it is told, through the gateway, for a session
+  cookie file, each one on the target's slow page and every 30 seconds, eight requests at a
+  time. For putting the prober under load.
+  ([`a2177c5`](https://github.com/RISHII7/pulse/commit/a2177c5))
+- **`api/lateness.sh` and `api/turns.sh`**: two questions for the monitor database, asked as
+  its superuser. How many scheduled checks started in the last ten seconds, and how late, on
+  average and at most, after the turn they were for. And, for every monitor on the schedule,
+  how many results it has for the turns of a minute that is past: two each, for a monitor that
+  runs every 30 seconds.
+  ([`8d549fc`](https://github.com/RISHII7/pulse/commit/8d549fc))
+- **`api/stuck-claim.sh`**: plays a scheduler that freezes in the middle of a claim: a
+  transaction that claims the turns of the next three seconds and never commits. The real
+  scheduler skips the locked rows and goes on with the others, and the frozen ones are
+  claimed late and not lost when the script is stopped.
+  ([`b158cf8`](https://github.com/RISHII7/pulse/commit/b158cf8))
+- **`api/checks.http`**: the story of checks that run by themselves. Ada signs up, her shop,
+  her slow reports page and her broken checkout are watched every 30 seconds, and the reports
+  page is paused and resumed.
+  ([`95a3131`](https://github.com/RISHII7/pulse/commit/95a3131))
+
+##### Fair Scheduling and Housekeeping: [#83](https://github.com/RISHII7/pulse/pull/83) (`feature/fair-scheduling-and-housekeeping`)
+
+Scheduling that stays fair and stays small. Until now a scheduler took every monitor that
+was due, oldest first, and put a job on the queue for each. An organization with thousands
+of monitors could fill every prober's slots, and everybody else waited behind it. The queue
+had no limit when the probers were slow, and the outbox, which every job and event passes
+through, was never cleared. Now the scheduler claims only as many turns as the queue has
+room for, and claims them tenant by tenant: every tenant's oldest due turn first, then every
+tenant's second, and so on. No tenant has more than 24 turns out at once, a result gives its
+turn back, and so do two minutes without one. A sweeper, which every prober runs and of which
+only one works at a time, deletes the outbox rows that went out a while ago. It is built from
+sub-features, each recorded below with its own pull request and commit links.
+
+###### Asking a worker how many jobs are waiting: [#78](https://github.com/RISHII7/pulse/pull/78) (`feature/queue-depth`)
+
+- **`Worker.Waiting`** (`internal/platform/events/work.go`): how many jobs are in the worker's
+  queue that no worker has taken, read from its durable consumer. The jobs a worker has in its
+  hands are not waiting, and are not counted. Every call asks NATS and keeps no state.
+  ([`ab7c012`](https://github.com/RISHII7/pulse/commit/ab7c012))
+- **A test of it** (`internal/platform/events/work_test.go`): with one slot and three jobs, one
+  in the handler and two with no slot, `Waiting` says two. Runs against the Compose NATS.
+  ([`83b19bc`](https://github.com/RISHII7/pulse/commit/83b19bc))
+
+###### Turns in flight, chores, and a door for pruning the outbox: [#79](https://github.com/RISHII7/pulse/pull/79) (`feature/fairness-and-chores-database`)
+
+- **Turns in flight** (`internal/monitor/migrations/00006_in_flight.sql`): `schedule` gets
+  `claimed_turn` and `claimed_at`, empty and nullable. A claim will set them and the result
+  of the turn will clear them, so the rows that have a `claimed_at` are the turns out with the
+  probers. A partial index on the tenant, over those rows only, serves the count per tenant.
+  ([`a713520`](https://github.com/RISHII7/pulse/commit/a713520))
+- **Chores and `prune_outbox`** (`internal/monitor/migrations/00007_chores.sql`): a `chores`
+  table, for work that one copy of the service does now and then, claimed like a turn by
+  whoever moves its due time on, with the first chore, `sweep`, every minute. And
+  `prune_outbox(keep, batch)`, which deletes the outbox rows published longer ago than `keep`,
+  oldest first and at most `batch` at a time, never an unpublished one. It runs with the
+  owner's rights, and only `monitor_app` may execute it. The service itself still cannot
+  delete from the outbox.
+  ([`81791f5`](https://github.com/RISHII7/pulse/commit/81791f5))
+
+###### A sweeper for the outbox: [#80](https://github.com/RISHII7/pulse/pull/80) (`feature/outbox-sweeper`)
+
+- **The `Sweeper`** (`internal/monitor/sweep.go`): deletes the outbox rows that were published
+  more than five minutes ago, through `prune_outbox`, a thousand at a time, so no lock is held
+  for long. Every copy can run one, and only one works at a time: the sweep chore is taken by
+  the copy whose `UPDATE` moves its due time a minute on. It looks every ten seconds and logs
+  one line per sweep, with how many rows it deleted.
+  ([`1f10728`](https://github.com/RISHII7/pulse/commit/1f10728))
+- **Tests of the sweep** (`internal/monitor/sweep_test.go`): more than two batches of old rows
+  go, the recent ones and the ones that never went out stay, and two sweepers asking for the
+  chore at the same moment leave exactly one with it.
+  ([`d588138`](https://github.com/RISHII7/pulse/commit/d588138))
+
+###### Fair claiming, a short queue, and a sweeper in the prober: [#81](https://github.com/RISHII7/pulse/pull/81) (`feature/fair-claiming`)
+
+- **Fair claiming** (`internal/monitor/queries/schedule.sql`, `db/schedule.sql.go`,
+  `db/models.go`): `ClaimDue` puts every tenant's due turns in a line of their own, behind
+  the turns that tenant already has in flight, and takes the best places first, so a tenant
+  with one monitor is claimed in the first claim whatever the others have waiting. A tenant has
+  at most 24 turns out at once. `TurnDone` is new, and the generated code is regenerated from
+  the query and the two migrations.
+  ([`69e1210`](https://github.com/RISHII7/pulse/commit/69e1210))
+- **Results give places back** (`internal/monitor/checks.go`): `Record` clears the turn's claim
+  in the same transaction as the result. A turn with no result stops counting after two
+  minutes.
+- **A short queue** (`internal/monitor/scheduler.go`): `NewScheduler` takes a `Queue` and
+  claims what a hundred jobs leave room for, every 250 ms, and nothing when the queue is full.
+  The turns that are due wait in the schedule until there is room.
+- **The prober** (`cmd/prober/main.go`): gives the scheduler its worker as the queue, and
+  starts the sweeper.
+- **Tests** (`internal/monitor/fair_test.go`, `scheduler_test.go`): a tenant with one monitor
+  is claimed next to one with two thousand, a tenant is held to 24 in flight and gets a place
+  back with a result or after two minutes, a full queue gets nothing and a queue with room
+  gets what fits, and two schedulers over twenty tenants still give every turn exactly one job.
+
+###### Lateness per tenant: [#82](https://github.com/RISHII7/pulse/pull/82) (`feature/tenant-lateness-tools`)
+
+- **`api/tenants.sh`**: the scheduled checks of the last minute for each tenant: how many
+  monitors it has, how many checks ran, and the average and the largest delay after their turn.
+  ([`3339591`](https://github.com/RISHII7/pulse/commit/3339591))
+- **`api/checks.http`**: Hank signs up and Globex exists, a second tenant next to Ada and Acme.
+  ([`59ffa64`](https://github.com/RISHII7/pulse/commit/59ffa64))
 
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main

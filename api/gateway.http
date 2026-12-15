@@ -12,65 +12,172 @@ Content-Type: application/json
   "slug": "acme"
 }
 
-### Ada asks for a second factor
-# @name enroll
-POST {{gateway}}/v1/two-factor
+### Ada wants her shop watched
+# @name shop
+POST {{gateway}}/v1/monitors
 Cookie: {{ada.response.headers.set-cookie}}
-
-### Ada logs in
-# @name login
-POST {{gateway}}/v1/login
 Content-Type: application/json
 
-{ "email": "ada@acme.test", "password": "correct-horse-battery", "organization": "acme" }
+{ "name": "Acme shop", "url": "http://localhost:9900/ok" }
 
-### Acme connects its identity provider
-# @name sso
-PUT {{gateway}}/v1/sso
+### A monitor needs a web address
+# @name files
+POST {{gateway}}/v1/monitors
 Cookie: {{ada.response.headers.set-cookie}}
+Content-Type: application/json
+
+{ "name": "Acme files", "url": "ftp://files.acme.test/" }
+
+### Hank signs up, and Globex exists
+# @name hank
+POST {{gateway}}/v1/signup
 Content-Type: application/json
 
 {
-  "issuer": "http://localhost:5556/dex",
-  "client_id": "pulse",
-  "client_secret": "pulse-dev-secret",
-  "default_role": "member"
+  "email": "hank@globex.test",
+  "password": "correct-horse-battery",
+  "organization": "Globex",
+  "slug": "globex"
 }
 
-### Who's on Ada's team?
-# @name members
-GET {{gateway}}/v1/members
+### What does Hank see?
+# @name hankList
+GET {{gateway}}/v1/monitors
+Cookie: {{hank.response.headers.set-cookie}}
+
+### Can Hank read Ada's monitor, if he knows its ID?
+# @name hankPeek
+GET {{gateway}}/v1/monitors/{{shop.response.body.id}}
+Cookie: {{hank.response.headers.set-cookie}}
+
+### And what does Ada see?
+# @name adaList
+GET {{gateway}}/v1/monitors
 Cookie: {{ada.response.headers.set-cookie}}
 
-### Grace asks for a password of her own
-# @name forgot
-POST {{gateway}}/v1/password-reset
-Content-Type: application/json
+### Pulse visits the shop, now
+# @name shopCheck
+POST {{gateway}}/v1/monitors/{{shop.response.body.id}}/checks
+Cookie: {{ada.response.headers.set-cookie}}
 
-{ "email": "grace@acme.test" }
-
-### Grace logs in with that password
-# @name grace
-POST {{gateway}}/v1/login
-Content-Type: application/json
-
-{ "email": "grace@acme.test", "password": "a-password-of-her-own", "organization": "acme" }
-
-### Is Grace still logged in?
-# @name graceMe
-GET {{gateway}}/v1/me
-Cookie: {{grace.response.headers.set-cookie}}
-
-### Acme requires single sign-on
-# @name enforce
-PUT {{gateway}}/v1/sso
+### The reports page takes its time
+# @name reports
+POST {{gateway}}/v1/monitors
 Cookie: {{ada.response.headers.set-cookie}}
 Content-Type: application/json
 
-{
-  "issuer": "http://localhost:5556/dex",
-  "client_id": "pulse",
-  "client_secret": "pulse-dev-secret",
-  "default_role": "member",
-  "enforced": true
-}
+{ "name": "Acme reports", "url": "http://localhost:9900/slow?wait=800ms" }
+
+### Pulse visits the reports page
+# @name reportsCheck
+POST {{gateway}}/v1/monitors/{{reports.response.body.id}}/checks
+Cookie: {{ada.response.headers.set-cookie}}
+
+### The search page gets two seconds, and needs three
+# @name search
+POST {{gateway}}/v1/monitors
+Cookie: {{ada.response.headers.set-cookie}}
+Content-Type: application/json
+
+{ "name": "Acme search", "url": "http://localhost:9900/slow", "timeout_seconds": 2 }
+
+### Pulse visits the search page
+# @name searchCheck
+POST {{gateway}}/v1/monitors/{{search.response.body.id}}/checks
+Cookie: {{ada.response.headers.set-cookie}}
+
+### The checkout is broken
+# @name checkout
+POST {{gateway}}/v1/monitors
+Cookie: {{ada.response.headers.set-cookie}}
+Content-Type: application/json
+
+{ "name": "Acme checkout", "url": "http://localhost:9900/broken" }
+
+### Pulse visits the checkout
+# @name checkoutCheck
+POST {{gateway}}/v1/monitors/{{checkout.response.body.id}}/checks
+Cookie: {{ada.response.headers.set-cookie}}
+
+### The blog moved, and says where to
+# @name blog
+POST {{gateway}}/v1/monitors
+Cookie: {{ada.response.headers.set-cookie}}
+Content-Type: application/json
+
+{ "name": "Acme blog", "url": "http://localhost:9900/moved" }
+
+### Pulse visits the blog, wherever it is now
+# @name blogCheck
+POST {{gateway}}/v1/monitors/{{blog.response.body.id}}/checks
+Cookie: {{ada.response.headers.set-cookie}}
+
+### Hank adds a monitor that isn't his to add
+# @name inside
+POST {{gateway}}/v1/monitors
+Cookie: {{hank.response.headers.set-cookie}}
+Content-Type: application/json
+
+{ "name": "Nothing to see here", "url": "http://localhost:8081/healthz" }
+
+### Pulse visits it for him
+# @name insideCheck
+POST {{gateway}}/v1/monitors/{{inside.response.body.id}}/checks
+Cookie: {{hank.response.headers.set-cookie}}
+
+### Is there a database on this host?
+# @name database
+POST {{gateway}}/v1/monitors
+Cookie: {{hank.response.headers.set-cookie}}
+Content-Type: application/json
+
+{ "name": "Port 5432", "url": "http://localhost:5432/" }
+
+### Pulse knocks on that port
+# @name databaseCheck
+POST {{gateway}}/v1/monitors/{{database.response.body.id}}/checks
+Cookie: {{hank.response.headers.set-cookie}}
+
+### 127.0.0.1, written as one number
+# @name number
+POST {{gateway}}/v1/monitors
+Cookie: {{hank.response.headers.set-cookie}}
+Content-Type: application/json
+
+{ "name": "Just a number", "url": "http://2130706433:8081/healthz" }
+
+### Pulse visits the number
+# @name numberCheck
+POST {{gateway}}/v1/monitors/{{number.response.body.id}}/checks
+Cookie: {{hank.response.headers.set-cookie}}
+
+### A page of Hank's own, that sends its visitors somewhere else
+# @name detour
+POST {{gateway}}/v1/monitors
+Cookie: {{hank.response.headers.set-cookie}}
+Content-Type: application/json
+
+{ "name": "Globex home", "url": "http://localhost:9900/inside" }
+
+### Pulse follows the detour
+# @name detourCheck
+POST {{gateway}}/v1/monitors/{{detour.response.body.id}}/checks
+Cookie: {{hank.response.headers.set-cookie}}
+
+### The address where a cloud keeps its credentials
+# @name metadata
+POST {{gateway}}/v1/monitors
+Cookie: {{hank.response.headers.set-cookie}}
+Content-Type: application/json
+
+{ "name": "Metadata", "url": "http://169.254.169.254/latest/meta-data/" }
+
+### Pulse visits that one too
+# @name metadataCheck
+POST {{gateway}}/v1/monitors/{{metadata.response.body.id}}/checks
+Cookie: {{hank.response.headers.set-cookie}}
+
+### What happened to Hank's first monitor, check by check?
+# @name insideChecks
+GET {{gateway}}/v1/monitors/{{inside.response.body.id}}/checks
+Cookie: {{hank.response.headers.set-cookie}}
