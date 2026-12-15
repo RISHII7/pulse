@@ -1842,4 +1842,20 @@ sub-features, each recorded below with its own pull request and commit links.
   in the handler and two with no slot, `Waiting` says two. Runs against the Compose NATS.
   ([`83b19bc`](https://github.com/RISHII7/pulse/commit/83b19bc))
 
+###### Turns in flight, chores, and a door for pruning the outbox: [#79](https://github.com/RISHII7/pulse/pull/79) (`feature/fairness-and-chores-database`)
+
+- **Turns in flight** (`internal/monitor/migrations/00006_in_flight.sql`): `schedule` gets
+  `claimed_turn` and `claimed_at`, empty and nullable. A claim will set them and the result
+  of the turn will clear them, so the rows that have a `claimed_at` are the turns out with the
+  probers. A partial index on the tenant, over those rows only, serves the count per tenant.
+  ([`a713520`](https://github.com/RISHII7/pulse/commit/a713520))
+- **Chores and `prune_outbox`** (`internal/monitor/migrations/00007_chores.sql`): a `chores`
+  table, for work that one copy of the service does now and then, claimed like a turn by
+  whoever moves its due time on, with the first chore, `sweep`, every minute. And
+  `prune_outbox(keep, batch)`, which deletes the outbox rows published longer ago than `keep`,
+  oldest first and at most `batch` at a time, never an unpublished one. It runs with the
+  owner's rights, and only `monitor_app` may execute it. The service itself still cannot
+  delete from the outbox.
+  ([`81791f5`](https://github.com/RISHII7/pulse/commit/81791f5))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
