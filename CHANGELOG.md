@@ -1819,7 +1819,7 @@ recorded below with its own pull request and commit links.
   page is paused and resumed.
   ([`95a3131`](https://github.com/RISHII7/pulse/commit/95a3131))
 
-##### Fair Scheduling and Housekeeping (`feature/fair-scheduling-and-housekeeping`)
+##### Fair Scheduling and Housekeeping: [#83](https://github.com/RISHII7/pulse/pull/83) (`feature/fair-scheduling-and-housekeeping`)
 
 Scheduling that stays fair and stays small. Until now a scheduler took every monitor that
 was due, oldest first, and put a job on the queue for each. An organization with thousands
