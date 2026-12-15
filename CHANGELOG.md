@@ -2049,4 +2049,24 @@ gets a trial of Pro for two weeks.
   without Postgres or NATS.
   ([`6f28ce7`](https://github.com/RISHII7/pulse/commit/6f28ce7))
 
+###### Billing on the public API: [#90](https://github.com/RISHII7/pulse/pull/90) (`feature/billing-gateway`)
+
+Plans and the subscription, behind the door that decides who somebody is.
+
+- **`BILLING_URL`** (`internal/platform/config/config.go`): where billing is, with a
+  `Billing` need that a service names when it talks to it. It defaults to `localhost:8083`,
+  and in prod a service that asks for it and has none fails to start.
+  ([`c246852`](https://github.com/RISHII7/pulse/commit/c246852))
+- **Seven routes** (`internal/gateway/billing.go`, `gateway.go`, `cmd/gateway/main.go`):
+  `GET /v1/plans` for anybody, `GET /v1/subscription` (`billing:read`), and
+  `POST /v1/subscription/start`, `POST /v1/subscription/preview`,
+  `PUT /v1/subscription/price`, `POST` and `DELETE /v1/subscription/cancel`
+  (`billing:manage`, which only an owner has). Money is `{"amount": cents, "currency":
+  "USD"}`, a whole number. What billing refuses comes back with its status: 404, 409, 503.
+  ([`447c0c6`](https://github.com/RISHII7/pulse/commit/447c0c6))
+- **Test** (`internal/gateway/billing_test.go`): plans with no session, a preview refused
+  without one and never sent to billing, the token that billing receives naming the caller's
+  organization, and a refusal from billing coming back word for word.
+  ([`72c90b0`](https://github.com/RISHII7/pulse/commit/72c90b0))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
