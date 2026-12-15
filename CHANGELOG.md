@@ -1893,4 +1893,12 @@ sub-features, each recorded below with its own pull request and commit links.
   back with a result or after two minutes, a full queue gets nothing and a queue with room
   gets what fits, and two schedulers over twenty tenants still give every turn exactly one job.
 
+###### Lateness per tenant: [#82](https://github.com/RISHII7/pulse/pull/82) (`feature/tenant-lateness-tools`)
+
+- **`api/tenants.sh`**: the scheduled checks of the last minute for each tenant: how many
+  monitors it has, how many checks ran, and the average and the largest delay after their turn.
+  ([`3339591`](https://github.com/RISHII7/pulse/commit/3339591))
+- **`api/checks.http`**: Hank signs up and Globex exists, a second tenant next to Ada and Acme.
+  ([`59ffa64`](https://github.com/RISHII7/pulse/commit/59ffa64))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
