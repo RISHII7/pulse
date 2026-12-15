@@ -1819,4 +1819,27 @@ recorded below with its own pull request and commit links.
   page is paused and resumed.
   ([`95a3131`](https://github.com/RISHII7/pulse/commit/95a3131))
 
+##### Fair Scheduling and Housekeeping (`feature/fair-scheduling-and-housekeeping`)
+
+Scheduling that stays fair and stays small. Until now a scheduler took every monitor that
+was due, oldest first, and put a job on the queue for each. An organization with thousands
+of monitors could fill every prober's slots, and everybody else waited behind it. The queue
+had no limit when the probers were slow, and the outbox, which every job and event passes
+through, was never cleared. Now the scheduler claims only as many turns as the queue has
+room for, and claims them tenant by tenant: every tenant's oldest due turn first, then every
+tenant's second, and so on. No tenant has more than 24 turns out at once, a result gives its
+turn back, and so do two minutes without one. A sweeper, which every prober runs and of which
+only one works at a time, deletes the outbox rows that went out a while ago. It is built from
+sub-features, each recorded below with its own pull request and commit links.
+
+###### Asking a worker how many jobs are waiting: [#78](https://github.com/RISHII7/pulse/pull/78) (`feature/queue-depth`)
+
+- **`Worker.Waiting`** (`internal/platform/events/work.go`): how many jobs are in the worker's
+  queue that no worker has taken, read from its durable consumer. The jobs a worker has in its
+  hands are not waiting, and are not counted. Every call asks NATS and keeps no state.
+  ([`ab7c012`](https://github.com/RISHII7/pulse/commit/ab7c012))
+- **A test of it** (`internal/platform/events/work_test.go`): with one slot and three jobs, one
+  in the handler and two with no slot, `Waiting` says two. Runs against the Compose NATS.
+  ([`83b19bc`](https://github.com/RISHII7/pulse/commit/83b19bc))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
