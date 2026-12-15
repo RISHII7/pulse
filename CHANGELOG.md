@@ -1819,4 +1819,86 @@ recorded below with its own pull request and commit links.
   page is paused and resumed.
   ([`95a3131`](https://github.com/RISHII7/pulse/commit/95a3131))
 
+##### Fair Scheduling and Housekeeping: [#83](https://github.com/RISHII7/pulse/pull/83) (`feature/fair-scheduling-and-housekeeping`)
+
+Scheduling that stays fair and stays small. Until now a scheduler took every monitor that
+was due, oldest first, and put a job on the queue for each. An organization with thousands
+of monitors could fill every prober's slots, and everybody else waited behind it. The queue
+had no limit when the probers were slow, and the outbox, which every job and event passes
+through, was never cleared. Now the scheduler claims only as many turns as the queue has
+room for, and claims them tenant by tenant: every tenant's oldest due turn first, then every
+tenant's second, and so on. No tenant has more than 24 turns out at once, a result gives its
+turn back, and so do two minutes without one. A sweeper, which every prober runs and of which
+only one works at a time, deletes the outbox rows that went out a while ago. It is built from
+sub-features, each recorded below with its own pull request and commit links.
+
+###### Asking a worker how many jobs are waiting: [#78](https://github.com/RISHII7/pulse/pull/78) (`feature/queue-depth`)
+
+- **`Worker.Waiting`** (`internal/platform/events/work.go`): how many jobs are in the worker's
+  queue that no worker has taken, read from its durable consumer. The jobs a worker has in its
+  hands are not waiting, and are not counted. Every call asks NATS and keeps no state.
+  ([`ab7c012`](https://github.com/RISHII7/pulse/commit/ab7c012))
+- **A test of it** (`internal/platform/events/work_test.go`): with one slot and three jobs, one
+  in the handler and two with no slot, `Waiting` says two. Runs against the Compose NATS.
+  ([`83b19bc`](https://github.com/RISHII7/pulse/commit/83b19bc))
+
+###### Turns in flight, chores, and a door for pruning the outbox: [#79](https://github.com/RISHII7/pulse/pull/79) (`feature/fairness-and-chores-database`)
+
+- **Turns in flight** (`internal/monitor/migrations/00006_in_flight.sql`): `schedule` gets
+  `claimed_turn` and `claimed_at`, empty and nullable. A claim will set them and the result
+  of the turn will clear them, so the rows that have a `claimed_at` are the turns out with the
+  probers. A partial index on the tenant, over those rows only, serves the count per tenant.
+  ([`a713520`](https://github.com/RISHII7/pulse/commit/a713520))
+- **Chores and `prune_outbox`** (`internal/monitor/migrations/00007_chores.sql`): a `chores`
+  table, for work that one copy of the service does now and then, claimed like a turn by
+  whoever moves its due time on, with the first chore, `sweep`, every minute. And
+  `prune_outbox(keep, batch)`, which deletes the outbox rows published longer ago than `keep`,
+  oldest first and at most `batch` at a time, never an unpublished one. It runs with the
+  owner's rights, and only `monitor_app` may execute it. The service itself still cannot
+  delete from the outbox.
+  ([`81791f5`](https://github.com/RISHII7/pulse/commit/81791f5))
+
+###### A sweeper for the outbox: [#80](https://github.com/RISHII7/pulse/pull/80) (`feature/outbox-sweeper`)
+
+- **The `Sweeper`** (`internal/monitor/sweep.go`): deletes the outbox rows that were published
+  more than five minutes ago, through `prune_outbox`, a thousand at a time, so no lock is held
+  for long. Every copy can run one, and only one works at a time: the sweep chore is taken by
+  the copy whose `UPDATE` moves its due time a minute on. It looks every ten seconds and logs
+  one line per sweep, with how many rows it deleted.
+  ([`1f10728`](https://github.com/RISHII7/pulse/commit/1f10728))
+- **Tests of the sweep** (`internal/monitor/sweep_test.go`): more than two batches of old rows
+  go, the recent ones and the ones that never went out stay, and two sweepers asking for the
+  chore at the same moment leave exactly one with it.
+  ([`d588138`](https://github.com/RISHII7/pulse/commit/d588138))
+
+###### Fair claiming, a short queue, and a sweeper in the prober: [#81](https://github.com/RISHII7/pulse/pull/81) (`feature/fair-claiming`)
+
+- **Fair claiming** (`internal/monitor/queries/schedule.sql`, `db/schedule.sql.go`,
+  `db/models.go`): `ClaimDue` puts every tenant's due turns in a line of their own, behind
+  the turns that tenant already has in flight, and takes the best places first, so a tenant
+  with one monitor is claimed in the first claim whatever the others have waiting. A tenant has
+  at most 24 turns out at once. `TurnDone` is new, and the generated code is regenerated from
+  the query and the two migrations.
+  ([`69e1210`](https://github.com/RISHII7/pulse/commit/69e1210))
+- **Results give places back** (`internal/monitor/checks.go`): `Record` clears the turn's claim
+  in the same transaction as the result. A turn with no result stops counting after two
+  minutes.
+- **A short queue** (`internal/monitor/scheduler.go`): `NewScheduler` takes a `Queue` and
+  claims what a hundred jobs leave room for, every 250 ms, and nothing when the queue is full.
+  The turns that are due wait in the schedule until there is room.
+- **The prober** (`cmd/prober/main.go`): gives the scheduler its worker as the queue, and
+  starts the sweeper.
+- **Tests** (`internal/monitor/fair_test.go`, `scheduler_test.go`): a tenant with one monitor
+  is claimed next to one with two thousand, a tenant is held to 24 in flight and gets a place
+  back with a result or after two minutes, a full queue gets nothing and a queue with room
+  gets what fits, and two schedulers over twenty tenants still give every turn exactly one job.
+
+###### Lateness per tenant: [#82](https://github.com/RISHII7/pulse/pull/82) (`feature/tenant-lateness-tools`)
+
+- **`api/tenants.sh`**: the scheduled checks of the last minute for each tenant: how many
+  monitors it has, how many checks ran, and the average and the largest delay after their turn.
+  ([`3339591`](https://github.com/RISHII7/pulse/commit/3339591))
+- **`api/checks.http`**: Hank signs up and Globex exists, a second tenant next to Ada and Acme.
+  ([`59ffa64`](https://github.com/RISHII7/pulse/commit/59ffa64))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main

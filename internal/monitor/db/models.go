@@ -28,6 +28,12 @@ type CheckResult struct {
 	DueAt         *time.Time
 }
 
+type Chore struct {
+	Name  string
+	Every pgtype.Interval
+	DueAt time.Time
+}
+
 type Monitor struct {
 	ID              uuid.UUID
 	TenantID        uuid.UUID
@@ -52,8 +58,10 @@ type Outbox struct {
 }
 
 type Schedule struct {
-	MonitorID uuid.UUID
-	TenantID  uuid.UUID
-	Every     pgtype.Interval
-	DueAt     time.Time
+	MonitorID   uuid.UUID
+	TenantID    uuid.UUID
+	Every       pgtype.Interval
+	DueAt       time.Time
+	ClaimedTurn *time.Time
+	ClaimedAt   *time.Time
 }
