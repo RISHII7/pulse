@@ -1908,4 +1908,177 @@ sub-features, each recorded below with its own pull request and commit links.
 - **`api/checks.http`**: Hank signs up and Globex exists, a second tenant next to Ada and Acme.
   ([`59ffa64`](https://github.com/RISHII7/pulse/commit/59ffa64))
 
+#### Billing epic (`epic/billing`)
+
+What Pulse charges for, and what each organization pays. This epic starts from `develop`,
+which already holds the Foundations epic, the Identity and Access epic and the Events and
+Background Work epic. Each feature below is recorded with its own pull request and commit
+links.
+
+##### Plans and Subscriptions: [#92](https://github.com/RISHII7/pulse/pull/92) (`feature/plans-and-subscriptions`)
+
+A product that is sold needs a catalog, a price that is never a float, and a subscription for
+every organization that says where it is in its life. Pulse now has a billing service. It
+holds the plans and their prices, in whole cents. Every new organization gets a trial of Pro
+for two weeks, started by the event that says it signed up. A subscription moves through a
+small set of states (trialing, active, past due and canceled) by rules that are written in
+one place and proved with tables of cases. An organization can start paying, move up to a
+bigger plan and pay only for the time that is left, move down at the end of its period, or
+cancel and take it back. It is built from sub-features, each recorded below with its own
+pull request and commit links.
+
+###### Money as whole cents: [#85](https://github.com/RISHII7/pulse/pull/85) (`feature/money`)
+
+An amount of money that is never a float, and the only place where one is rounded.
+
+- **`Money`** (`internal/platform/money/money.go`): an amount in minor units, cents for USD,
+  in an `int64`, and its currency. `Add` and `Sub` refuse two currencies with `ErrCurrency`.
+  `Allocate` splits an amount in proportion to weights, rounds every part down and gives the
+  cents that are left one each to the first parts, so the parts add up to the amount
+  exactly. `String` reads an amount as `19.64 USD`.
+  ([`f202878`](https://github.com/RISHII7/pulse/commit/f202878))
+- **Tests** (`internal/platform/money/money_test.go`): adding, subtracting and reading
+  amounts, currencies that never mix, and five ways of splitting an amount, each worked out
+  by hand.
+  ([`e5f3a88`](https://github.com/RISHII7/pulse/commit/e5f3a88))
+
+###### The billing contract: [#86](https://github.com/RISHII7/pulse/pull/86) (`feature/billing-contract`)
+
+What billing says, and what it can be asked. Nothing serves or calls it yet.
+
+- **Subjects** (`internal/platform/events/events.go`): `pulse.billing.subscription.created`,
+  `.changed` and `.canceled`, in the list of every subject.
+  ([`b81325e`](https://github.com/RISHII7/pulse/commit/b81325e))
+- **`SubscriptionChanged`** (`proto/pulse/billing/v1/events.proto`): the one message all three
+  subjects carry: the subscription's ID, plan, price and status, whether it stops at the end of
+  the period, and when the period ends. It has no amounts and nothing about how anybody pays,
+  because an event may be kept for a long time.
+  ([`51349ab`](https://github.com/RISHII7/pulse/commit/51349ab))
+- **`BillingService`** (`proto/pulse/billing/v1/billing.proto`, with its generated code): seven
+  calls. `ListPlans` is open; `GetSubscription` needs `billing:read`; `StartSubscription`,
+  `PreviewChange`, `ChangePrice`, `CancelSubscription` and `UndoCancel` need `billing:manage`.
+  Every amount is a whole number of cents with its currency. `buf generate` into an empty
+  directory reproduces every generated file.
+  ([`fffb67c`](https://github.com/RISHII7/pulse/commit/fffb67c))
+
+###### The database of billing: [#87](https://github.com/RISHII7/pulse/pull/87) (`feature/billing-database`)
+
+Where billing keeps what it sells and what each organization pays for. Nothing uses it yet.
+
+- **Roles and database** (`deploy/postgres/init.sql`): `billing_owner`, which runs the
+  migrations, `billing_app`, which the service runs as, and the `billing` database, which
+  nobody else can connect to. The script runs once, when the volume is made.
+  ([`f797f77`](https://github.com/RISHII7/pulse/commit/f797f77))
+- **The catalog** (`internal/billing/migrations/00001_catalog.sql`): `plans`, `prices` and the
+  `catalog` view. Starter, Pro and Business, monthly and yearly, in whole cents of USD. A price
+  is never edited, only one is on offer for a plan, an interval and a currency, and the service
+  can read the catalog and not change it.
+  ([`a58f36d`](https://github.com/RISHII7/pulse/commit/a58f36d))
+- **Subscriptions and pending charges** (`00002_subscriptions.sql`): one live subscription per
+  organization, a status of trialing, active, past due or canceled, a downgrade that waits in
+  `next_price_id`, and the charges that an invoice will pick up, with a credit as a negative
+  amount. Both tables are behind row-level security on `app.tenant_id`, and a charge cannot
+  point at another tenant's subscription.
+  ([`3882596`](https://github.com/RISHII7/pulse/commit/3882596))
+- **The outbox and handled events** (`00003_events.sql`): the events billing publishes, which
+  the service can add and mark published but not edit or delete, and a record of every event a
+  consumer has handled.
+  ([`8d5deed`](https://github.com/RISHII7/pulse/commit/8d5deed))
+- **Queries and generated code** (`sqlc.yaml`, `internal/billing/queries`,
+  `internal/billing/db`): reading the catalog, starting a trial, reading and locking a
+  subscription, saving it, and adding a charge. `sqlc diff` is clean.
+  ([`e907747`](https://github.com/RISHII7/pulse/commit/e907747))
+- **`migrate billing`** (`cmd/migrate/main.go`, `Makefile`): `cmd/migrate` knows the name, and
+  `make migrate` runs it.
+  ([`e8ee3f3`](https://github.com/RISHII7/pulse/commit/e8ee3f3))
+
+###### The rules of a subscription: [#88](https://github.com/RISHII7/pulse/pull/88) (`feature/subscription-rules`)
+
+What a subscription is, how it moves, and what a change of price costs, as plain functions with
+no database in them.
+
+- **States** (`internal/billing/states.go`): a status of trialing, active, past due or
+  canceled, and whether it stops when the period ends. `Next` is the one place that moves a
+  subscription: a canceled one refuses everything, and a cancel takes effect at the end of the
+  period it was asked for, not before.
+  ([`e8a95d0`](https://github.com/RISHII7/pulse/commit/e8a95d0))
+- **Every state meets every event** (`states_test.go`): 49 pairs tried against a table of the
+  22 moves that are allowed, and the other 27 must be refused.
+  ([`4509823`](https://github.com/RISHII7/pulse/commit/4509823))
+- **What a subscription is made of** (`internal/billing/billing.go`): `Interval` and the end of
+  its period (a month from the 31st is the last day of a shorter month), `Price`,
+  `Subscription`, and the four errors billing speaks in.
+  ([`90af9e2`](https://github.com/RISHII7/pulse/commit/90af9e2))
+- **`Quote`** (`internal/billing/quote.go`): what moving to another price costs. A move up
+  happens now and credits the unused part of the old price by whole seconds, a move down waits
+  for the period to end, and a trial costs nothing. Every amount is whole cents, rounded in
+  `money.Allocate` and nowhere else.
+  ([`b197a47`](https://github.com/RISHII7/pulse/commit/b197a47))
+- **Tests of the quote** (`quote_test.go`): ten cases worked out by hand in cents, and the
+  ends of months and years.
+  ([`b717d87`](https://github.com/RISHII7/pulse/commit/b717d87))
+
+###### The billing service: [#89](https://github.com/RISHII7/pulse/pull/89) (`feature/billing-service`)
+
+The service that joins the contract, the database and the rules. Every new organization now
+gets a trial of Pro for two weeks.
+
+- **The `Store`** (`internal/billing/store.go`): reads the catalog and the organization's
+  subscription, starts a trial from the sign-up event, applies an event to a subscription,
+  moves it to another price, and writes what a change costs as pending charges and the event
+  that says so, in one transaction, with the subscription locked so that two changes take
+  turns.
+  ([`3e5cfe3`](https://github.com/RISHII7/pulse/commit/3e5cfe3))
+- **A trial for every sign-up** (`trials_test.go`): the same event delivered again and again is
+  one trial, of Pro, from the moment of the sign-up for 14 days. The test fails on Windows most
+  of the time, because it compares a time with nanoseconds to one that Postgres has rounded to
+  microseconds, which is a fault of the test and not of the service.
+  ([`68de19a`](https://github.com/RISHII7/pulse/commit/68de19a))
+- **The `Handler`** (`handler.go`): the seven calls of `BillingService`, each reading the clock
+  once, and one function that gives every error of billing the status a caller can act on.
+  ([`b5e70cb`](https://github.com/RISHII7/pulse/commit/b5e70cb))
+- **`Mount`** (`service.go`): serves the contract on a server, behind the interceptors that
+  enforce who may call what.
+  ([`daea762`](https://github.com/RISHII7/pulse/commit/daea762))
+- **Tests of the service** (`billing_test.go`): a subscription's life through the handler, a
+  catalog the service cannot change, two tenant tables that never leak, every call refusing a
+  caller with no token, and the permission matrix.
+  ([`5ca4bfc`](https://github.com/RISHII7/pulse/commit/5ca4bfc))
+- **`cmd/billing`**: the program. It relays billing's events, consumes sign-ups to start trials,
+  checks tokens against the gateway's keys, serves the contract on `:8083`, and is not ready
+  without Postgres or NATS.
+  ([`6f28ce7`](https://github.com/RISHII7/pulse/commit/6f28ce7))
+
+###### Billing on the public API: [#90](https://github.com/RISHII7/pulse/pull/90) (`feature/billing-gateway`)
+
+Plans and the subscription, behind the door that decides who somebody is.
+
+- **`BILLING_URL`** (`internal/platform/config/config.go`): where billing is, with a
+  `Billing` need that a service names when it talks to it. It defaults to `localhost:8083`,
+  and in prod a service that asks for it and has none fails to start.
+  ([`c246852`](https://github.com/RISHII7/pulse/commit/c246852))
+- **Seven routes** (`internal/gateway/billing.go`, `gateway.go`, `cmd/gateway/main.go`):
+  `GET /v1/plans` for anybody, `GET /v1/subscription` (`billing:read`), and
+  `POST /v1/subscription/start`, `POST /v1/subscription/preview`,
+  `PUT /v1/subscription/price`, `POST` and `DELETE /v1/subscription/cancel`
+  (`billing:manage`, which only an owner has). Money is `{"amount": cents, "currency":
+  "USD"}`, a whole number. What billing refuses comes back with its status: 404, 409, 503.
+  ([`447c0c6`](https://github.com/RISHII7/pulse/commit/447c0c6))
+- **Test** (`internal/gateway/billing_test.go`): plans with no session, a preview refused
+  without one and never sent to billing, the token that billing receives naming the caller's
+  organization, and a refusal from billing coming back word for word.
+  ([`72c90b0`](https://github.com/RISHII7/pulse/commit/72c90b0))
+
+###### Trying billing by hand: [#91](https://github.com/RISHII7/pulse/pull/91) (`feature/try-billing-by-hand`)
+
+- **`api/billing.sh`**: every subscription and every pending charge of every tenant, read from
+  the database as the superuser of a laptop. A tenant is shown by the last six characters of
+  its id.
+  ([`eb45ee0`](https://github.com/RISHII7/pulse/commit/eb45ee0))
+- **`api/billing.http`**: a story for an editor's HTTP client. The pricing page, a trial that
+  starts by itself, a preview and the move up that costs the same, a cancel and its undo, an
+  admin who may read the subscription and not change it, and a second organization with its
+  own trial.
+  ([`c513887`](https://github.com/RISHII7/pulse/commit/c513887))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
