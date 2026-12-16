@@ -2334,4 +2334,22 @@ Billing's contract gains four calls and the handler answers them.
   four methods and the handler needs the generated types.
   ([`2c109d2`](https://github.com/RISHII7/pulse/commit/2c109d2))
 
+###### Routing a way to pay, the invoices and the provider's webhook: [#102](https://github.com/RISHII7/pulse/pull/102) (`feature/payments-gateway`)
+
+The gateway routes the four new billing calls.
+
+- **Invoices and the handlers** (`internal/gateway/invoices.go`): an invoice is its ID, number,
+  status, period, total, lines and, once paid, the time it was paid, in the same amount and
+  currency pair as the subscription. Attaching a way to pay answers 204, listing answers
+  `{"invoices": [...]}` and an empty list is `[]`, and reading one answers it as a flat object.
+  ([`e9f8de2`](https://github.com/RISHII7/pulse/commit/e9f8de2))
+- **Routes** (`internal/gateway/gateway.go`): `PUT /v1/payment-method`, `GET /v1/invoices` and
+  `GET /v1/invoices/{id}` need a session, and what billing refuses comes back with its status.
+  `POST /v1/webhooks/payfake` needs none: it passes the body, at most 64 KiB, to billing byte for
+  byte with its signature, and billing, which holds the secret, is the one that checks it.
+  ([`0c0e219`](https://github.com/RISHII7/pulse/commit/0c0e219))
+- **`TestPaymentWebhook`** (`internal/gateway/billing_test.go`): the webhook gets through with no
+  session and arrives untouched, and the same call from another site is refused.
+  ([`ed5b770`](https://github.com/RISHII7/pulse/commit/ed5b770))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
