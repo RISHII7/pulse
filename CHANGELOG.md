@@ -2081,4 +2081,108 @@ Plans and the subscription, behind the door that decides who somebody is.
   own trial.
   ([`c513887`](https://github.com/RISHII7/pulse/commit/c513887))
 
+##### Durable Workflows with Temporal: [#97](https://github.com/RISHII7/pulse/pull/97) (`feature/durable-workflows-with-temporal`)
+
+A subscription lives for months and has things to do on certain days: end a trial, renew a
+period, remind an organization that its trial is about to run out. Until now nothing in Pulse
+woke up by itself to do any of it. Billing now keeps one durable workflow for every
+subscription, in Temporal. It is a story that sleeps until the trial or the period ends,
+wakes up, does what is due, and sleeps again, for as long as the subscription lives and
+whatever happens to the service in the meantime. A workflow only decides, and its activities
+change the world and are safe to run twice. An organization that signs up gets a reminder
+three days before its trial ends, and a trial that ends unpaid is canceled by itself. It is
+built from sub-features, each recorded below with its own pull request and commit links.
+
+###### Temporal, a client for it and settings for a trial: [#93](https://github.com/RISHII7/pulse/pull/93) (`feature/temporal-platform`)
+
+The ground the workflows stand on. Nothing uses it yet.
+
+- **Temporal in Compose** (`docker-compose.yml`): Temporal's development server, with port
+  7233 for services, port 8233 for its web page and a health check like the other services.
+  It keeps everything in memory, so a restart of the container forgets every workflow. The
+  lists of the existing services lose the spaces inside their brackets.
+  ([`a00b99d`](https://github.com/RISHII7/pulse/commit/a00b99d))
+- **Settings** (`internal/platform/config/config.go`): `TEMPORAL_ADDR`, where Temporal lives,
+  defaulting to `localhost:7233` on a laptop and required in prod by a service that asks for
+  `config.Temporal`; and `TRIAL_LENGTH`, how long a new organization's trial lasts, defaulting
+  to `336h`, two weeks, so that a demo can watch a trial end.
+  ([`6c223a3`](https://github.com/RISHII7/pulse/commit/6c223a3))
+- **`durable`** (`internal/platform/durable/durable.go`): `Dial` returns a lazy Temporal
+  client that does not wait for the server, named after the service, with the SDK's log lines
+  going through the service's logger. `Ping` tells a readiness check whether Temporal
+  answers. `go.mod` and `go.sum` gain the Temporal Go SDK and what it needs.
+  ([`0918de7`](https://github.com/RISHII7/pulse/commit/0918de7))
+- **`durabletest`** (`internal/platform/durable/durabletest/durabletest.go`): `Dial(t)` gives
+  an integration test a client for the Compose Temporal, and skips the test when nothing
+  answers within a second.
+  ([`82d1d46`](https://github.com/RISHII7/pulse/commit/82d1d46))
+
+###### A trial that is reminded once: [#94](https://github.com/RISHII7/pulse/pull/94) (`feature/trial-reminder-database`)
+
+What a reminder needs to be sent once, however many times a step runs. Nothing writes it yet.
+
+- **Two subjects** (`internal/platform/events/events.go`): `TrialEnding`
+  (`pulse.billing.trial.ending`), the event that says a trial is about to run out, and
+  `Subscriptions` (`pulse.billing.subscription.>`), a filter for a consumer that wants a
+  subscription's created, changed and canceled events together. The filter does not hear
+  `TrialEnding`, which lives beside the subscription subjects and not below them.
+  ([`b897b54`](https://github.com/RISHII7/pulse/commit/b897b54))
+- **`trial_reminded_at`** (`internal/billing/migrations/00004_trial_reminder.sql`): a nullable
+  timestamp on `subscriptions` that holds the moment the organization was told that its trial
+  ends soon. It has no default, so no existing subscription is rewritten, and the migration has a
+  Down.
+  ([`65748c8`](https://github.com/RISHII7/pulse/commit/65748c8))
+- **`MarkTrialReminded`** (`internal/billing/queries/subscriptions.sql` and the code sqlc
+  generates): marks the tenant's trial as reminded and returns it, in one statement. It returns
+  no row when the trial was marked already or is not a trial any more. `db.Subscription` gains
+  `TrialRemindedAt`, and the queries that return a subscription return it.
+  ([`bf5112b`](https://github.com/RISHII7/pulse/commit/bf5112b))
+
+###### A workflow for every subscription: [#95](https://github.com/RISHII7/pulse/pull/95) (`feature/subscription-lifecycle`)
+
+A subscription that wakes itself up to end a trial, remind it and renew a period.
+
+- **The workflow** (`internal/billing/lifecycle.go`, `activities.go`, `workflows.go`,
+  `store.go` and `cmd/billing/main.go`): `Lifecycle` is one workflow per subscription, with the
+  ID `subscription/<tenant>/<subscription>`. It sleeps until the trial or the period ends,
+  calls an activity, and sleeps again, until the subscription is canceled. It hears about a
+  change as a signal and answers a query called `story`. Version 1 adds a reminder three days
+  before a trial ends. Activities `EndTrial`, `RemindTrial` and `Renew` run as the tenant, look
+  at the row first and change nothing when there is nothing to do, so a second run is harmless.
+  `Workflows.Tell` turns every subscription event into a signal, starting the workflow with the
+  first one and never starting a story that is over, and `RunWorker` runs it all from the
+  `billing` task queue. `Store` gains `EndTrial`, `Renew` and `RemindTrial`, and `NewStore`
+  takes the length of a trial. Billing dials Temporal, reports it on `/readyz`, runs the worker
+  and a consumer `billing-workflows`. One commit, because the files cannot be built apart.
+  ([`5402bbc`](https://github.com/RISHII7/pulse/commit/5402bbc))
+- **Tests of the workflow** (`internal/billing/lifecycle_test.go`): a year and a month of a
+  subscription on the real store with time skipped (a trial, paying from day three, a downgrade,
+  a cancel and its undo, twelve renewals, and a hand-over to a new run), and a trial that ends
+  with no payment.
+  ([`c579557`](https://github.com/RISHII7/pulse/commit/c579557))
+- **Tests of the activities and of the story** (`internal/billing/workflows_test.go`): an
+  activity that runs twice changes nothing the second time, and an event for a story that is
+  over starts nothing.
+  ([`f0ec47a`](https://github.com/RISHII7/pulse/commit/f0ec47a))
+- **Replay** (`internal/billing/replay_test.go`, `internal/billing/testdata/trial.json`): a
+  recorded history of 25 events replayed on today's code, so a change that would break the
+  workflows already running fails the build.
+  ([`8a5c9ed`](https://github.com/RISHII7/pulse/commit/8a5c9ed))
+
+###### Watching the workflows by hand: [#96](https://github.com/RISHII7/pulse/pull/96) (`feature/watch-workflows-by-hand`)
+
+- **`api/story.sh`**: asks every running subscription workflow where it is in its story, and
+  prints a line for each: the tenant by the last six characters of its id, the status, when the
+  trial or period ends, and whether it will end then. It shows what the workflow believes, which
+  is what it will act on.
+  ([`3f4cc3b`](https://github.com/RISHII7/pulse/commit/3f4cc3b))
+- **`api/history.sh`**: saves the history of the newest completed workflow to the file it is
+  given, for the replay test, with the sticky task queue names, which hold the name of the
+  computer, replaced.
+  ([`aece83f`](https://github.com/RISHII7/pulse/commit/aece83f))
+- **`api/lifecycle.http`**: a story for an editor's HTTP client. Two organizations sign up and
+  their trials start, and one starts paying, cancels and takes the cancel back, while the
+  workflow follows.
+  ([`b44614a`](https://github.com/RISHII7/pulse/commit/b44614a))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
