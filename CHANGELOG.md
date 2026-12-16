@@ -2117,4 +2117,25 @@ The ground the workflows stand on. Nothing uses it yet.
   answers within a second.
   ([`82d1d46`](https://github.com/RISHII7/pulse/commit/82d1d46))
 
+###### A trial that is reminded once: [#94](https://github.com/RISHII7/pulse/pull/94) (`feature/trial-reminder-database`)
+
+What a reminder needs to be sent once, however many times a step runs. Nothing writes it yet.
+
+- **Two subjects** (`internal/platform/events/events.go`): `TrialEnding`
+  (`pulse.billing.trial.ending`), the event that says a trial is about to run out, and
+  `Subscriptions` (`pulse.billing.subscription.>`), a filter for a consumer that wants a
+  subscription's created, changed and canceled events together. The filter does not hear
+  `TrialEnding`, which lives beside the subscription subjects and not below them.
+  ([`b897b54`](https://github.com/RISHII7/pulse/commit/b897b54))
+- **`trial_reminded_at`** (`internal/billing/migrations/00004_trial_reminder.sql`): a nullable
+  timestamp on `subscriptions` that holds the moment the organization was told that its trial
+  ends soon. It has no default, so no existing subscription is rewritten, and the migration has a
+  Down.
+  ([`65748c8`](https://github.com/RISHII7/pulse/commit/65748c8))
+- **`MarkTrialReminded`** (`internal/billing/queries/subscriptions.sql` and the code sqlc
+  generates): marks the tenant's trial as reminded and returns it, in one statement. It returns
+  no row when the trial was marked already or is not a trial any more. `db.Subscription` gains
+  `TrialRemindedAt`, and the queries that return a subscription return it.
+  ([`bf5112b`](https://github.com/RISHII7/pulse/commit/bf5112b))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
