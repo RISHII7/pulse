@@ -2138,4 +2138,35 @@ What a reminder needs to be sent once, however many times a step runs. Nothing w
   `TrialRemindedAt`, and the queries that return a subscription return it.
   ([`bf5112b`](https://github.com/RISHII7/pulse/commit/bf5112b))
 
+###### A workflow for every subscription: [#95](https://github.com/RISHII7/pulse/pull/95) (`feature/subscription-lifecycle`)
+
+A subscription that wakes itself up to end a trial, remind it and renew a period.
+
+- **The workflow** (`internal/billing/lifecycle.go`, `activities.go`, `workflows.go`,
+  `store.go` and `cmd/billing/main.go`): `Lifecycle` is one workflow per subscription, with the
+  ID `subscription/<tenant>/<subscription>`. It sleeps until the trial or the period ends,
+  calls an activity, and sleeps again, until the subscription is canceled. It hears about a
+  change as a signal and answers a query called `story`. Version 1 adds a reminder three days
+  before a trial ends. Activities `EndTrial`, `RemindTrial` and `Renew` run as the tenant, look
+  at the row first and change nothing when there is nothing to do, so a second run is harmless.
+  `Workflows.Tell` turns every subscription event into a signal, starting the workflow with the
+  first one and never starting a story that is over, and `RunWorker` runs it all from the
+  `billing` task queue. `Store` gains `EndTrial`, `Renew` and `RemindTrial`, and `NewStore`
+  takes the length of a trial. Billing dials Temporal, reports it on `/readyz`, runs the worker
+  and a consumer `billing-workflows`. One commit, because the files cannot be built apart.
+  ([`5402bbc`](https://github.com/RISHII7/pulse/commit/5402bbc))
+- **Tests of the workflow** (`internal/billing/lifecycle_test.go`): a year and a month of a
+  subscription on the real store with time skipped (a trial, paying from day three, a downgrade,
+  a cancel and its undo, twelve renewals, and a hand-over to a new run), and a trial that ends
+  with no payment.
+  ([`c579557`](https://github.com/RISHII7/pulse/commit/c579557))
+- **Tests of the activities and of the story** (`internal/billing/workflows_test.go`): an
+  activity that runs twice changes nothing the second time, and an event for a story that is
+  over starts nothing.
+  ([`f0ec47a`](https://github.com/RISHII7/pulse/commit/f0ec47a))
+- **Replay** (`internal/billing/replay_test.go`, `internal/billing/testdata/trial.json`): a
+  recorded history of 25 events replayed on today's code, so a change that would break the
+  workflows already running fails the build.
+  ([`8a5c9ed`](https://github.com/RISHII7/pulse/commit/8a5c9ed))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
