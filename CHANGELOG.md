@@ -2081,4 +2081,40 @@ Plans and the subscription, behind the door that decides who somebody is.
   own trial.
   ([`c513887`](https://github.com/RISHII7/pulse/commit/c513887))
 
+##### Durable Workflows with Temporal (`feature/durable-workflows-with-temporal`)
+
+A subscription lives for months and has things to do on certain days: end a trial, renew a
+period, remind an organization that its trial is about to run out. Until now nothing in Pulse
+woke up by itself to do any of it. Billing now keeps one durable workflow for every
+subscription, in Temporal. It is a story that sleeps until the trial or the period ends,
+wakes up, does what is due, and sleeps again, for as long as the subscription lives and
+whatever happens to the service in the meantime. A workflow only decides, and its activities
+change the world and are safe to run twice. An organization that signs up gets a reminder
+three days before its trial ends, and a trial that ends unpaid is canceled by itself. It is
+built from sub-features, each recorded below with its own pull request and commit links.
+
+###### Temporal, a client for it and settings for a trial: [#93](https://github.com/RISHII7/pulse/pull/93) (`feature/temporal-platform`)
+
+The ground the workflows stand on. Nothing uses it yet.
+
+- **Temporal in Compose** (`docker-compose.yml`): Temporal's development server, with port
+  7233 for services, port 8233 for its web page and a health check like the other services.
+  It keeps everything in memory, so a restart of the container forgets every workflow. The
+  lists of the existing services lose the spaces inside their brackets.
+  ([`a00b99d`](https://github.com/RISHII7/pulse/commit/a00b99d))
+- **Settings** (`internal/platform/config/config.go`): `TEMPORAL_ADDR`, where Temporal lives,
+  defaulting to `localhost:7233` on a laptop and required in prod by a service that asks for
+  `config.Temporal`; and `TRIAL_LENGTH`, how long a new organization's trial lasts, defaulting
+  to `336h`, two weeks, so that a demo can watch a trial end.
+  ([`6c223a3`](https://github.com/RISHII7/pulse/commit/6c223a3))
+- **`durable`** (`internal/platform/durable/durable.go`): `Dial` returns a lazy Temporal
+  client that does not wait for the server, named after the service, with the SDK's log lines
+  going through the service's logger. `Ping` tells a readiness check whether Temporal
+  answers. `go.mod` and `go.sum` gain the Temporal Go SDK and what it needs.
+  ([`0918de7`](https://github.com/RISHII7/pulse/commit/0918de7))
+- **`durabletest`** (`internal/platform/durable/durabletest/durabletest.go`): `Dial(t)` gives
+  an integration test a client for the Compose Temporal, and skips the test when nothing
+  answers within a second.
+  ([`82d1d46`](https://github.com/RISHII7/pulse/commit/82d1d46))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
