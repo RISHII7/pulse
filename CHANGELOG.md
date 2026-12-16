@@ -2185,4 +2185,55 @@ A subscription that wakes itself up to end a trial, remind it and renew a period
   workflow follows.
   ([`b44614a`](https://github.com/RISHII7/pulse/commit/b44614a))
 
+##### Invoices and Payments (`feature/invoices-and-payments`)
+
+Until now billing only wrote down what an organization owes: a trial that ended was canceled,
+and no money moved. Billing now collects it. Every period that starts is billed with an
+invoice, a numbered document with its lines that never changes once it is open, and the
+numbers have no gaps. An organization gives a way to pay as a token from the payment
+provider's own page, and a card number never reaches Pulse. Billing charges each invoice
+once, through a provider that sits behind an interface: payfake, a provider for a laptop that
+signs the webhooks it sends, and an adapter for Stripe that is checked against Stripe's own
+mock. The provider's webhook comes in through a public door where its signature is the only
+proof of who sent it, and each event is acted on once. The subscription's workflow waits to
+hear how the charge went: paid keeps the subscription active, and anything else makes it past
+due. It is built from sub-features, each recorded below with its own pull request and commit
+links.
+
+###### The tables and queries for invoices and payments: [#98](https://github.com/RISHII7/pulse/pull/98) (`feature/invoice-database`)
+
+What getting paid is stored in. Nothing uses it yet.
+
+- **Tenant-leak test helper** (`internal/platform/tenant/tenanttest/tenanttest.go`):
+  `NoLeak` now accepts a Postgres `insufficient_privilege` error (SQLSTATE 42501) from an
+  update or a delete that the role has no privilege for, because that reaches nothing as well.
+  Any other error, and any row touched, still fails it. The tables that exist today grant
+  all four statements, so for them nothing changes.
+  ([`6789eb8`](https://github.com/RISHII7/pulse/commit/6789eb8))
+- **Invoices** (`internal/billing/migrations/00005_invoices.sql`): `invoices` and
+  `invoice_lines`, tenant tables with row security forced. An invoice has a status (draft,
+  open, paid, void or uncollectible), its period, a total with its currency and the provider's
+  payment ID once it is paid. It has a number only once it is finalized, there is one invoice
+  per period of a subscription, and the service may not delete an invoice or change or delete
+  a line. `invoice_numbers` holds the last number given, and the service cannot read it:
+  `next_invoice_number()`, which only `billing_app` may run, takes the next one inside the
+  caller's transaction, so a rollback gives the number back and the numbers have no gaps.
+  ([`3d8e4e4`](https://github.com/RISHII7/pulse/commit/3d8e4e4))
+- **Customers** (`internal/billing/migrations/00006_customers.sql`): `customers`, one row for
+  each organization, with the provider's ID for the customer and for the way it pays, and
+  nothing else. A card number is never kept.
+  ([`ba89ce3`](https://github.com/RISHII7/pulse/commit/ba89ce3))
+- **Provider events** (`internal/billing/migrations/00007_provider_events.sql`):
+  `provider_events`, the ID of every event from the provider that has been acted on. The
+  service may add a row and read one, and never change or delete one, so an event that is
+  delivered twice can be told from a new one.
+  ([`72fa8c0`](https://github.com/RISHII7/pulse/commit/72fa8c0))
+- **Queries** (`internal/billing/queries/invoices.sql`, `payments.sql`, the code sqlc
+  generates and `sqlc.yaml`): nine queries for invoices (find the one of a period, draft,
+  move the pending charges onto it, finalize with the next number, list, get, lock, read its
+  lines, mark paid) and three for payments (get and save a customer, record a provider event
+  and say whether it was new). `sqlc.yaml` maps a nullable bigint to an `*int64`, for the
+  number of a draft.
+  ([`f1a6d3a`](https://github.com/RISHII7/pulse/commit/f1a6d3a))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
