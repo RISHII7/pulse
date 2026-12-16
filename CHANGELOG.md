@@ -2352,4 +2352,18 @@ The gateway routes the four new billing calls.
   session and arrives untouched, and the same call from another site is refused.
   ([`ed5b770`](https://github.com/RISHII7/pulse/commit/ed5b770))
 
+###### Trying payments by hand: [#103](https://github.com/RISHII7/pulse/pull/103) (`feature/try-payments-by-hand`)
+
+Scripts in `api/` to see the feature work. No code changes.
+
+- **`payments.http` and `payfake.http`**: an organization that gives a way to pay, and is invoiced
+  and paid, and one that is declined, through the gateway; and payfake's own API, with a keyed
+  charge. ([`e4775d6`](https://github.com/RISHII7/pulse/commit/e4775d6))
+- **`replay.sh`**: sends one of payfake's deliveries again, as it was or edited, to show that a
+  duplicate is recognised and an edited body is refused.
+  ([`6760dbd`](https://github.com/RISHII7/pulse/commit/6760dbd))
+- **`gap.sql` and `numbers.sql`**: a sequence that loses a number that was given back, and
+  `next_invoice_number()` that does not, with its table out of the service's reach.
+  ([`3bb20cf`](https://github.com/RISHII7/pulse/commit/3bb20cf))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
