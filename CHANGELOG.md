@@ -2169,4 +2169,20 @@ A subscription that wakes itself up to end a trial, remind it and renew a period
   workflows already running fails the build.
   ([`8a5c9ed`](https://github.com/RISHII7/pulse/commit/8a5c9ed))
 
+###### Watching the workflows by hand: [#96](https://github.com/RISHII7/pulse/pull/96) (`feature/watch-workflows-by-hand`)
+
+- **`api/story.sh`**: asks every running subscription workflow where it is in its story, and
+  prints a line for each: the tenant by the last six characters of its id, the status, when the
+  trial or period ends, and whether it will end then. It shows what the workflow believes, which
+  is what it will act on.
+  ([`3f4cc3b`](https://github.com/RISHII7/pulse/commit/3f4cc3b))
+- **`api/history.sh`**: saves the history of the newest completed workflow to the file it is
+  given, for the replay test, with the sticky task queue names, which hold the name of the
+  computer, replaced.
+  ([`aece83f`](https://github.com/RISHII7/pulse/commit/aece83f))
+- **`api/lifecycle.http`**: a story for an editor's HTTP client. Two organizations sign up and
+  their trials start, and one starts paying, cancels and takes the cancel back, while the
+  workflow follows.
+  ([`b44614a`](https://github.com/RISHII7/pulse/commit/b44614a))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
