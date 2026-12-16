@@ -2278,4 +2278,43 @@ Everything on the provider's side of the money. Billing does not use it yet.
   test runs on payfake and on stripe-mock, and skips the second when it is not running.
   ([`ccb21fb`](https://github.com/RISHII7/pulse/commit/ccb21fb))
 
+###### Invoicing and collecting every period: [#100](https://github.com/RISHII7/pulse/pull/100) (`feature/invoicing-and-collection`)
+
+A subscription's workflow bills every period that starts, asks the provider for the money and
+waits to hear how it went.
+
+- **Subjects** (`internal/platform/events/events.go`): `InvoicePaid`
+  (`pulse.billing.invoice.paid`), `InvoicePaymentFailed`
+  (`pulse.billing.invoice.payment_failed`) and `Invoices` (`pulse.billing.invoice.>`), a
+  filter for both. A consumer of `Subscriptions` does not hear an invoice, and a consumer of
+  `Invoices` does not hear a subscription.
+  ([`e23d9c0`](https://github.com/RISHII7/pulse/commit/e23d9c0))
+- **`InvoicePayment`** (`proto/pulse/billing/v1/events.proto` and the code buf generates):
+  the message that travels on those subjects: the invoice, its subscription, its number and
+  why a payment failed. The change is additive.
+  ([`c80888e`](https://github.com/RISHII7/pulse/commit/c80888e))
+- **Invoices, accounts and the provider's events in the store** (`internal/billing/invoices.go`,
+  `accounts.go`, `store.go` and `billing.go`): `Store.Invoice` bills the current period in
+  one transaction: it moves everything pending onto an invoice, finalizes it with the next
+  number and marks it paid at once when it totals nothing. A period that has its invoice gets
+  that one back, and a period with nothing owed makes no invoice and takes no number.
+  `Received` acts on an event from the provider once, because the event's ID is kept in the
+  same transaction as what it did, refuses an amount that is not the invoice's, and announces
+  the result; a late failure never takes a payment back. `EndTrial` now converts a trial that
+  ends with a way to pay on file, and still cancels one without. `PayNow` ends a trial early,
+  and `Settle` moves the subscription on from the invoice itself.
+  ([`5bfdc1b`](https://github.com/RISHII7/pulse/commit/5bfdc1b))
+- **Collecting** (`internal/billing/lifecycle.go`, `activities.go`, `workflows.go`,
+  `handler.go`, `cmd/billing/main.go` and their tests): after a period starts the workflow
+  bills it, charges the invoice with the invoice's ID as the key, and waits for a `payment`
+  signal for an hour, then settles from the invoice itself: paid keeps the subscription active,
+  anything else makes it past due. The step is behind a version. `Workflows.Paid` turns the
+  invoice events into that signal, and billing runs a consumer, `billing-payments`, for it.
+  `StartSubscription` ends the trial now and leaves the conversion and the charge to the
+  workflow; it needs a way to pay. One commit, because `NewHandler` and `RunWorker` each gain
+  an argument and `cmd/billing` calls both. The new tests cover an invoice that takes what is
+  owed once, numbers with no gaps, events that act once, and a trial that ends paid, declined or
+  unanswered.
+  ([`59dd888`](https://github.com/RISHII7/pulse/commit/59dd888))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
