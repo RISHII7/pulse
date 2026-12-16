@@ -2185,4 +2185,185 @@ A subscription that wakes itself up to end a trial, remind it and renew a period
   workflow follows.
   ([`b44614a`](https://github.com/RISHII7/pulse/commit/b44614a))
 
+##### Invoices and Payments: [#104](https://github.com/RISHII7/pulse/pull/104) (`feature/invoices-and-payments`)
+
+Until now billing only wrote down what an organization owes: a trial that ended was canceled,
+and no money moved. Billing now collects it. Every period that starts is billed with an
+invoice, a numbered document with its lines that never changes once it is open, and the
+numbers have no gaps. An organization gives a way to pay as a token from the payment
+provider's own page, and a card number never reaches Pulse. Billing charges each invoice
+once, through a provider that sits behind an interface: payfake, a provider for a laptop that
+signs the webhooks it sends, and an adapter for Stripe that is checked against Stripe's own
+mock. The provider's webhook comes in through a public door where its signature is the only
+proof of who sent it, and each event is acted on once. The subscription's workflow waits to
+hear how the charge went: paid keeps the subscription active, and anything else makes it past
+due. It is built from sub-features, each recorded below with its own pull request and commit
+links.
+
+###### The tables and queries for invoices and payments: [#98](https://github.com/RISHII7/pulse/pull/98) (`feature/invoice-database`)
+
+What getting paid is stored in. Nothing uses it yet.
+
+- **Tenant-leak test helper** (`internal/platform/tenant/tenanttest/tenanttest.go`):
+  `NoLeak` now accepts a Postgres `insufficient_privilege` error (SQLSTATE 42501) from an
+  update or a delete that the role has no privilege for, because that reaches nothing as well.
+  Any other error, and any row touched, still fails it. The tables that exist today grant
+  all four statements, so for them nothing changes.
+  ([`6789eb8`](https://github.com/RISHII7/pulse/commit/6789eb8))
+- **Invoices** (`internal/billing/migrations/00005_invoices.sql`): `invoices` and
+  `invoice_lines`, tenant tables with row security forced. An invoice has a status (draft,
+  open, paid, void or uncollectible), its period, a total with its currency and the provider's
+  payment ID once it is paid. It has a number only once it is finalized, there is one invoice
+  per period of a subscription, and the service may not delete an invoice or change or delete
+  a line. `invoice_numbers` holds the last number given, and the service cannot read it:
+  `next_invoice_number()`, which only `billing_app` may run, takes the next one inside the
+  caller's transaction, so a rollback gives the number back and the numbers have no gaps.
+  ([`3d8e4e4`](https://github.com/RISHII7/pulse/commit/3d8e4e4))
+- **Customers** (`internal/billing/migrations/00006_customers.sql`): `customers`, one row for
+  each organization, with the provider's ID for the customer and for the way it pays, and
+  nothing else. A card number is never kept.
+  ([`ba89ce3`](https://github.com/RISHII7/pulse/commit/ba89ce3))
+- **Provider events** (`internal/billing/migrations/00007_provider_events.sql`):
+  `provider_events`, the ID of every event from the provider that has been acted on. The
+  service may add a row and read one, and never change or delete one, so an event that is
+  delivered twice can be told from a new one.
+  ([`72fa8c0`](https://github.com/RISHII7/pulse/commit/72fa8c0))
+- **Queries** (`internal/billing/queries/invoices.sql`, `payments.sql`, the code sqlc
+  generates and `sqlc.yaml`): nine queries for invoices (find the one of a period, draft,
+  move the pending charges onto it, finalize with the next number, list, get, lock, read its
+  lines, mark paid) and three for payments (get and save a customer, record a provider event
+  and say whether it was new). `sqlc.yaml` maps a nullable bigint to an `*int64`, for the
+  number of a draft.
+  ([`f1a6d3a`](https://github.com/RISHII7/pulse/commit/f1a6d3a))
+
+###### A payment provider behind an interface, and payfake: [#99](https://github.com/RISHII7/pulse/pull/99) (`feature/payment-providers`)
+
+Everything on the provider's side of the money. Billing does not use it yet.
+
+- **Settings** (`internal/platform/config/config.go`): `PAYMENTS_URL`, `PAYMENTS_KEY` and
+  `PAYMENTS_WEBHOOK_SECRET`, and a `config.Payments` need for a service that uses them. On a
+  laptop they default to what payfake starts with, so nothing has to be set. In prod there are
+  no defaults, and a service that asks for the need does not start without the key and the
+  secret.
+  ([`3bc3143`](https://github.com/RISHII7/pulse/commit/3bc3143))
+- **payfake** (`internal/payfake/payfake.go`): a payment provider that runs in a process on a
+  laptop, with its own state in memory. It makes customers and ways to pay from tokens, and
+  never takes a card number: `tok_visa` always pays and `tok_declined` never does. It
+  answers a charge at once as pending, decides a second later and tells our webhook with a
+  signed request, tried again with longer waits until it gets a 2xx. A request with an
+  idempotency key is answered once, word for word, and the same key with another request is
+  refused. It lists its events and sends one again on request.
+  ([`5c1f92d`](https://github.com/RISHII7/pulse/commit/5c1f92d))
+- **The payfake command** (`cmd/payfake/main.go`): serves payfake on port 8090, with its key,
+  its secret and the address of our webhook from `PAYFAKE_API_KEY`, `PAYFAKE_WEBHOOK_SECRET`
+  and `PAYFAKE_WEBHOOK_URL`, and the same defaults as the settings above.
+  ([`92f26b4`](https://github.com/RISHII7/pulse/commit/92f26b4))
+- **The provider interface and its payfake adapter** (`internal/billing/pay/pay.go`,
+  `payfake.go`): `pay.Provider`, the three things billing asks of any provider (`Customer`,
+  `Attach` and `Charge`), the types around it, and `pay.Payfake`, which reaches payfake. A
+  charge's key is the invoice's ID, so a try that runs again is the same charge.
+  ([`3ef3b35`](https://github.com/RISHII7/pulse/commit/3ef3b35))
+- **Signed webhooks** (`internal/billing/pay/webhook.go`, `webhook_test.go`):
+  `pay.VerifyPayfake` checks the signature on the bytes that arrived, with a comparison that
+  takes the same time whatever the answer, and only then the age: more than five minutes from
+  our clock is refused as a replay. A test covers an event as sent, an edited body, an old
+  delivery, another secret and no signature.
+  ([`335d450`](https://github.com/RISHII7/pulse/commit/335d450))
+- **stripe-mock in Compose** (`docker-compose.yml`): Stripe's own mock of its API on port
+  12111, which checks that our calls have the right shape and keeps nothing.
+  ([`d9c5c79`](https://github.com/RISHII7/pulse/commit/d9c5c79))
+- **An adapter for Stripe and the contract** (`internal/billing/pay/stripe.go`,
+  `contract_test.go`, `go.mod` and `go.sum`): `pay.Stripe` does the same three things
+  through Stripe's Go library, and maps a payment intent to what billing knows. One contract
+  test runs on payfake and on stripe-mock, and skips the second when it is not running.
+  ([`ccb21fb`](https://github.com/RISHII7/pulse/commit/ccb21fb))
+
+###### Invoicing and collecting every period: [#100](https://github.com/RISHII7/pulse/pull/100) (`feature/invoicing-and-collection`)
+
+A subscription's workflow bills every period that starts, asks the provider for the money and
+waits to hear how it went.
+
+- **Subjects** (`internal/platform/events/events.go`): `InvoicePaid`
+  (`pulse.billing.invoice.paid`), `InvoicePaymentFailed`
+  (`pulse.billing.invoice.payment_failed`) and `Invoices` (`pulse.billing.invoice.>`), a
+  filter for both. A consumer of `Subscriptions` does not hear an invoice, and a consumer of
+  `Invoices` does not hear a subscription.
+  ([`e23d9c0`](https://github.com/RISHII7/pulse/commit/e23d9c0))
+- **`InvoicePayment`** (`proto/pulse/billing/v1/events.proto` and the code buf generates):
+  the message that travels on those subjects: the invoice, its subscription, its number and
+  why a payment failed. The change is additive.
+  ([`c80888e`](https://github.com/RISHII7/pulse/commit/c80888e))
+- **Invoices, accounts and the provider's events in the store** (`internal/billing/invoices.go`,
+  `accounts.go`, `store.go` and `billing.go`): `Store.Invoice` bills the current period in
+  one transaction: it moves everything pending onto an invoice, finalizes it with the next
+  number and marks it paid at once when it totals nothing. A period that has its invoice gets
+  that one back, and a period with nothing owed makes no invoice and takes no number.
+  `Received` acts on an event from the provider once, because the event's ID is kept in the
+  same transaction as what it did, refuses an amount that is not the invoice's, and announces
+  the result; a late failure never takes a payment back. `EndTrial` now converts a trial that
+  ends with a way to pay on file, and still cancels one without. `PayNow` ends a trial early,
+  and `Settle` moves the subscription on from the invoice itself.
+  ([`5bfdc1b`](https://github.com/RISHII7/pulse/commit/5bfdc1b))
+- **Collecting** (`internal/billing/lifecycle.go`, `activities.go`, `workflows.go`,
+  `handler.go`, `cmd/billing/main.go` and their tests): after a period starts the workflow
+  bills it, charges the invoice with the invoice's ID as the key, and waits for a `payment`
+  signal for an hour, then settles from the invoice itself: paid keeps the subscription active,
+  anything else makes it past due. The step is behind a version. `Workflows.Paid` turns the
+  invoice events into that signal, and billing runs a consumer, `billing-payments`, for it.
+  `StartSubscription` ends the trial now and leaves the conversion and the charge to the
+  workflow; it needs a way to pay. One commit, because `NewHandler` and `RunWorker` each gain
+  an argument and `cmd/billing` calls both. The new tests cover an invoice that takes what is
+  owed once, numbers with no gaps, events that act once, and a trial that ends paid, declined or
+  unanswered.
+  ([`59dd888`](https://github.com/RISHII7/pulse/commit/59dd888))
+
+###### Attaching a way to pay, reading invoices and hearing from the provider: [#101](https://github.com/RISHII7/pulse/pull/101) (`feature/payments-contract`)
+
+Billing's contract gains four calls and the handler answers them.
+
+- **`AttachPaymentMethod`, `ListInvoices`, `GetInvoice` and `ReceivePaymentEvent`**
+  (`proto/pulse/billing/v1/billing.proto`, the code buf generates, and
+  `internal/billing/payments.go`): attaching takes a token from the provider's own page, never
+  a card number, makes the organization a customer at the provider the first time, and saves its
+  way to pay; it needs `billing:manage`. Listing and reading invoices, newest first and with
+  their lines, need `billing:read`, and an ID that is malformed or another organization's is
+  `NotFound`. `ReceivePaymentEvent` is the provider's webhook: it asks for no permission, takes
+  the signature and the body as they arrived, checks the signature before anything else and acts
+  on the event once, answering whether it was a duplicate. The change is additive. The proto, the
+  generated code and the handler are one commit, because the generated interface asks for the
+  four methods and the handler needs the generated types.
+  ([`2c109d2`](https://github.com/RISHII7/pulse/commit/2c109d2))
+
+###### Routing a way to pay, the invoices and the provider's webhook: [#102](https://github.com/RISHII7/pulse/pull/102) (`feature/payments-gateway`)
+
+The gateway routes the four new billing calls.
+
+- **Invoices and the handlers** (`internal/gateway/invoices.go`): an invoice is its ID, number,
+  status, period, total, lines and, once paid, the time it was paid, in the same amount and
+  currency pair as the subscription. Attaching a way to pay answers 204, listing answers
+  `{"invoices": [...]}` and an empty list is `[]`, and reading one answers it as a flat object.
+  ([`e9f8de2`](https://github.com/RISHII7/pulse/commit/e9f8de2))
+- **Routes** (`internal/gateway/gateway.go`): `PUT /v1/payment-method`, `GET /v1/invoices` and
+  `GET /v1/invoices/{id}` need a session, and what billing refuses comes back with its status.
+  `POST /v1/webhooks/payfake` needs none: it passes the body, at most 64 KiB, to billing byte for
+  byte with its signature, and billing, which holds the secret, is the one that checks it.
+  ([`0c0e219`](https://github.com/RISHII7/pulse/commit/0c0e219))
+- **`TestPaymentWebhook`** (`internal/gateway/billing_test.go`): the webhook gets through with no
+  session and arrives untouched, and the same call from another site is refused.
+  ([`ed5b770`](https://github.com/RISHII7/pulse/commit/ed5b770))
+
+###### Trying payments by hand: [#103](https://github.com/RISHII7/pulse/pull/103) (`feature/try-payments-by-hand`)
+
+Scripts in `api/` to see the feature work. No code changes.
+
+- **`payments.http` and `payfake.http`**: an organization that gives a way to pay, and is invoiced
+  and paid, and one that is declined, through the gateway; and payfake's own API, with a keyed
+  charge. ([`e4775d6`](https://github.com/RISHII7/pulse/commit/e4775d6))
+- **`replay.sh`**: sends one of payfake's deliveries again, as it was or edited, to show that a
+  duplicate is recognised and an edited body is refused.
+  ([`6760dbd`](https://github.com/RISHII7/pulse/commit/6760dbd))
+- **`gap.sql` and `numbers.sql`**: a sequence that loses a number that was given back, and
+  `next_invoice_number()` that does not, with its table out of the service's reach.
+  ([`3bb20cf`](https://github.com/RISHII7/pulse/commit/3bb20cf))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
