@@ -2317,4 +2317,21 @@ waits to hear how it went.
   unanswered.
   ([`59dd888`](https://github.com/RISHII7/pulse/commit/59dd888))
 
+###### Attaching a way to pay, reading invoices and hearing from the provider: [#101](https://github.com/RISHII7/pulse/pull/101) (`feature/payments-contract`)
+
+Billing's contract gains four calls and the handler answers them.
+
+- **`AttachPaymentMethod`, `ListInvoices`, `GetInvoice` and `ReceivePaymentEvent`**
+  (`proto/pulse/billing/v1/billing.proto`, the code buf generates, and
+  `internal/billing/payments.go`): attaching takes a token from the provider's own page, never
+  a card number, makes the organization a customer at the provider the first time, and saves its
+  way to pay; it needs `billing:manage`. Listing and reading invoices, newest first and with
+  their lines, need `billing:read`, and an ID that is malformed or another organization's is
+  `NotFound`. `ReceivePaymentEvent` is the provider's webhook: it asks for no permission, takes
+  the signature and the body as they arrived, checks the signature before anything else and acts
+  on the event once, answering whether it was a duplicate. The change is additive. The proto, the
+  generated code and the handler are one commit, because the generated interface asks for the
+  four methods and the handler needs the generated types.
+  ([`2c109d2`](https://github.com/RISHII7/pulse/commit/2c109d2))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
