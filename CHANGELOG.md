@@ -2236,4 +2236,46 @@ What getting paid is stored in. Nothing uses it yet.
   number of a draft.
   ([`f1a6d3a`](https://github.com/RISHII7/pulse/commit/f1a6d3a))
 
+###### A payment provider behind an interface, and payfake: [#99](https://github.com/RISHII7/pulse/pull/99) (`feature/payment-providers`)
+
+Everything on the provider's side of the money. Billing does not use it yet.
+
+- **Settings** (`internal/platform/config/config.go`): `PAYMENTS_URL`, `PAYMENTS_KEY` and
+  `PAYMENTS_WEBHOOK_SECRET`, and a `config.Payments` need for a service that uses them. On a
+  laptop they default to what payfake starts with, so nothing has to be set. In prod there are
+  no defaults, and a service that asks for the need does not start without the key and the
+  secret.
+  ([`3bc3143`](https://github.com/RISHII7/pulse/commit/3bc3143))
+- **payfake** (`internal/payfake/payfake.go`): a payment provider that runs in a process on a
+  laptop, with its own state in memory. It makes customers and ways to pay from tokens, and
+  never takes a card number: `tok_visa` always pays and `tok_declined` never does. It
+  answers a charge at once as pending, decides a second later and tells our webhook with a
+  signed request, tried again with longer waits until it gets a 2xx. A request with an
+  idempotency key is answered once, word for word, and the same key with another request is
+  refused. It lists its events and sends one again on request.
+  ([`5c1f92d`](https://github.com/RISHII7/pulse/commit/5c1f92d))
+- **The payfake command** (`cmd/payfake/main.go`): serves payfake on port 8090, with its key,
+  its secret and the address of our webhook from `PAYFAKE_API_KEY`, `PAYFAKE_WEBHOOK_SECRET`
+  and `PAYFAKE_WEBHOOK_URL`, and the same defaults as the settings above.
+  ([`92f26b4`](https://github.com/RISHII7/pulse/commit/92f26b4))
+- **The provider interface and its payfake adapter** (`internal/billing/pay/pay.go`,
+  `payfake.go`): `pay.Provider`, the three things billing asks of any provider (`Customer`,
+  `Attach` and `Charge`), the types around it, and `pay.Payfake`, which reaches payfake. A
+  charge's key is the invoice's ID, so a try that runs again is the same charge.
+  ([`3ef3b35`](https://github.com/RISHII7/pulse/commit/3ef3b35))
+- **Signed webhooks** (`internal/billing/pay/webhook.go`, `webhook_test.go`):
+  `pay.VerifyPayfake` checks the signature on the bytes that arrived, with a comparison that
+  takes the same time whatever the answer, and only then the age: more than five minutes from
+  our clock is refused as a replay. A test covers an event as sent, an edited body, an old
+  delivery, another secret and no signature.
+  ([`335d450`](https://github.com/RISHII7/pulse/commit/335d450))
+- **stripe-mock in Compose** (`docker-compose.yml`): Stripe's own mock of its API on port
+  12111, which checks that our calls have the right shape and keeps nothing.
+  ([`d9c5c79`](https://github.com/RISHII7/pulse/commit/d9c5c79))
+- **An adapter for Stripe and the contract** (`internal/billing/pay/stripe.go`,
+  `contract_test.go`, `go.mod` and `go.sum`): `pay.Stripe` does the same three things
+  through Stripe's Go library, and maps a payment intent to what billing knows. One contract
+  test runs on payfake and on stripe-mock, and skips the second when it is not running.
+  ([`ccb21fb`](https://github.com/RISHII7/pulse/commit/ccb21fb))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
