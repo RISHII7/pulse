@@ -2185,7 +2185,7 @@ A subscription that wakes itself up to end a trial, remind it and renew a period
   workflow follows.
   ([`b44614a`](https://github.com/RISHII7/pulse/commit/b44614a))
 
-##### Invoices and Payments (`feature/invoices-and-payments`)
+##### Invoices and Payments: [#104](https://github.com/RISHII7/pulse/pull/104) (`feature/invoices-and-payments`)
 
 Until now billing only wrote down what an organization owes: a trial that ended was canceled,
 and no money moved. Billing now collects it. Every period that starts is billed with an
