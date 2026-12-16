@@ -2081,7 +2081,7 @@ Plans and the subscription, behind the door that decides who somebody is.
   own trial.
   ([`c513887`](https://github.com/RISHII7/pulse/commit/c513887))
 
-##### Durable Workflows with Temporal (`feature/durable-workflows-with-temporal`)
+##### Durable Workflows with Temporal: [#97](https://github.com/RISHII7/pulse/pull/97) (`feature/durable-workflows-with-temporal`)
 
 A subscription lives for months and has things to do on certain days: end a trial, renew a
 period, remind an organization that its trial is about to run out. Until now nothing in Pulse
