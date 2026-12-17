@@ -9,7 +9,7 @@ services:
     volumes:
       - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: [ "CMD", "pg_isready", "-h", "localhost", "-U", "pulse", "-d", "identity" ]
+      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "pulse", "-d", "identity"]
       interval: 2s
       retries: 15
 
@@ -17,11 +17,11 @@ services:
   # so it writes nothing to disk.
   redis:
     image: redis:8.12.0-alpine
-    command: [ "redis-server", "--save", "", "--appendonly", "no" ]
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports:
       - "6379:6379"
     healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
+      test: ["CMD", "redis-cli", "ping"]
       interval: 2s
       retries: 15
 
@@ -35,13 +35,13 @@ services:
   # A customer's identity provider, played by Dex. Its login page is on port 5556.
   dex:
     image: dexidp/dex:v2.46.1
-    command: [ "dex", "serve", "/etc/dex/config.yaml" ]
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
     ports:
       - "5556:5556"
     volumes:
       - ./deploy/dex/config.yaml:/etc/dex/config.yaml:ro
     healthcheck:
-      test: [ "CMD", "wget", "-qO-", "http://localhost:5556/dex/healthz" ]
+      test: ["CMD", "wget", "-qO-", "http://localhost:5556/dex/healthz"]
       interval: 2s
       retries: 15
 
@@ -49,11 +49,31 @@ services:
   # message on disk, and port 8222 is the server's own status page.
   nats:
     image: nats:2.15.3-alpine
-    command: [ "--jetstream", "--store_dir", "/data", "--http_port", "8222" ]
+    command: ["--jetstream", "--store_dir", "/data", "--http_port", "8222"]
     ports:
       - "4222:4222"
       - "8222:8222"
     healthcheck:
-      test: [ "CMD", "wget", "-qO-", "http://localhost:8222/healthz" ]
+      test: ["CMD", "wget", "-qO-", "http://localhost:8222/healthz"]
       interval: 2s
       retries: 15
+
+  # Temporal's development server: workflows, their histories and their
+  # timers, kept in memory. Port 7233 is for services, and 8233 is its web UI.
+  temporal:
+    image: temporalio/temporal:1.10.1
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--ui-ip", "0.0.0.0"]
+    ports:
+      - "7233:7233"
+      - "8233:8233"
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health"]
+      interval: 2s
+      retries: 15
+
+  # Stripe's own mock of its API, for checking that our calls have the right
+  # shape. It keeps nothing and sends no webhooks, and it takes any test key.
+  stripe-mock:
+    image: stripe/stripe-mock:v0.206.0
+    ports:
+      - "12111:12111"

@@ -21,8 +21,8 @@ once it has a first release.
 
 Pulse has no release yet. The `main` branch holds only the project's front-door
 and governance files. Code arrives with the first release. The Foundations epic, the
-Identity and Access epic and the Events and Background Work epic have been merged into
-`develop`, and `main` is not updated until a release is cut from it.
+Identity and Access epic, the Events and Background Work epic and the Billing epic have been
+merged into `develop`, and `main` is not updated until a release is cut from it.
 
 ### Added
 
@@ -1907,5 +1907,609 @@ sub-features, each recorded below with its own pull request and commit links.
   ([`3339591`](https://github.com/RISHII7/pulse/commit/3339591))
 - **`api/checks.http`**: Hank signs up and Globex exists, a second tenant next to Ada and Acme.
   ([`59ffa64`](https://github.com/RISHII7/pulse/commit/59ffa64))
+
+#### Billing epic: [#113](https://github.com/RISHII7/pulse/pull/113) (`epic/billing`)
+
+What Pulse charges for, and what each organization pays. This epic starts from `develop`,
+which already holds the Foundations epic, the Identity and Access epic and the Events and
+Background Work epic. It brings four features. Plans and Subscriptions: a catalog of plans and
+prices in whole cents, and a subscription for every organization that says where it is in its
+life, from a two-week trial to paying, changing plan and canceling. Durable Workflows with
+Temporal: a workflow for every subscription that ends its trial, reminds it and renews its
+period by itself. Invoices and Payments: a numbered invoice for every period, an organization's
+way to pay as a token and never a card number, a payment provider behind an interface with a
+laptop one, payfake, and an adapter for Stripe, and webhooks that are checked and acted on
+once. Failed Payments and Dunning: an unpaid invoice is tried again on a schedule, the
+customer is told, an organization that does not pay is suspended across the services, and one
+that does is restored at once. Each feature below is recorded with its own pull request and
+commit links.
+
+##### Plans and Subscriptions: [#92](https://github.com/RISHII7/pulse/pull/92) (`feature/plans-and-subscriptions`)
+
+A product that is sold needs a catalog, a price that is never a float, and a subscription for
+every organization that says where it is in its life. Pulse now has a billing service. It
+holds the plans and their prices, in whole cents. Every new organization gets a trial of Pro
+for two weeks, started by the event that says it signed up. A subscription moves through a
+small set of states (trialing, active, past due and canceled) by rules that are written in
+one place and proved with tables of cases. An organization can start paying, move up to a
+bigger plan and pay only for the time that is left, move down at the end of its period, or
+cancel and take it back. It is built from sub-features, each recorded below with its own
+pull request and commit links.
+
+###### Money as whole cents: [#85](https://github.com/RISHII7/pulse/pull/85) (`feature/money`)
+
+An amount of money that is never a float, and the only place where one is rounded.
+
+- **`Money`** (`internal/platform/money/money.go`): an amount in minor units, cents for USD,
+  in an `int64`, and its currency. `Add` and `Sub` refuse two currencies with `ErrCurrency`.
+  `Allocate` splits an amount in proportion to weights, rounds every part down and gives the
+  cents that are left one each to the first parts, so the parts add up to the amount
+  exactly. `String` reads an amount as `19.64 USD`.
+  ([`f202878`](https://github.com/RISHII7/pulse/commit/f202878))
+- **Tests** (`internal/platform/money/money_test.go`): adding, subtracting and reading
+  amounts, currencies that never mix, and five ways of splitting an amount, each worked out
+  by hand.
+  ([`e5f3a88`](https://github.com/RISHII7/pulse/commit/e5f3a88))
+
+###### The billing contract: [#86](https://github.com/RISHII7/pulse/pull/86) (`feature/billing-contract`)
+
+What billing says, and what it can be asked. Nothing serves or calls it yet.
+
+- **Subjects** (`internal/platform/events/events.go`): `pulse.billing.subscription.created`,
+  `.changed` and `.canceled`, in the list of every subject.
+  ([`b81325e`](https://github.com/RISHII7/pulse/commit/b81325e))
+- **`SubscriptionChanged`** (`proto/pulse/billing/v1/events.proto`): the one message all three
+  subjects carry: the subscription's ID, plan, price and status, whether it stops at the end of
+  the period, and when the period ends. It has no amounts and nothing about how anybody pays,
+  because an event may be kept for a long time.
+  ([`51349ab`](https://github.com/RISHII7/pulse/commit/51349ab))
+- **`BillingService`** (`proto/pulse/billing/v1/billing.proto`, with its generated code): seven
+  calls. `ListPlans` is open; `GetSubscription` needs `billing:read`; `StartSubscription`,
+  `PreviewChange`, `ChangePrice`, `CancelSubscription` and `UndoCancel` need `billing:manage`.
+  Every amount is a whole number of cents with its currency. `buf generate` into an empty
+  directory reproduces every generated file.
+  ([`fffb67c`](https://github.com/RISHII7/pulse/commit/fffb67c))
+
+###### The database of billing: [#87](https://github.com/RISHII7/pulse/pull/87) (`feature/billing-database`)
+
+Where billing keeps what it sells and what each organization pays for. Nothing uses it yet.
+
+- **Roles and database** (`deploy/postgres/init.sql`): `billing_owner`, which runs the
+  migrations, `billing_app`, which the service runs as, and the `billing` database, which
+  nobody else can connect to. The script runs once, when the volume is made.
+  ([`f797f77`](https://github.com/RISHII7/pulse/commit/f797f77))
+- **The catalog** (`internal/billing/migrations/00001_catalog.sql`): `plans`, `prices` and the
+  `catalog` view. Starter, Pro and Business, monthly and yearly, in whole cents of USD. A price
+  is never edited, only one is on offer for a plan, an interval and a currency, and the service
+  can read the catalog and not change it.
+  ([`a58f36d`](https://github.com/RISHII7/pulse/commit/a58f36d))
+- **Subscriptions and pending charges** (`00002_subscriptions.sql`): one live subscription per
+  organization, a status of trialing, active, past due or canceled, a downgrade that waits in
+  `next_price_id`, and the charges that an invoice will pick up, with a credit as a negative
+  amount. Both tables are behind row-level security on `app.tenant_id`, and a charge cannot
+  point at another tenant's subscription.
+  ([`3882596`](https://github.com/RISHII7/pulse/commit/3882596))
+- **The outbox and handled events** (`00003_events.sql`): the events billing publishes, which
+  the service can add and mark published but not edit or delete, and a record of every event a
+  consumer has handled.
+  ([`8d5deed`](https://github.com/RISHII7/pulse/commit/8d5deed))
+- **Queries and generated code** (`sqlc.yaml`, `internal/billing/queries`,
+  `internal/billing/db`): reading the catalog, starting a trial, reading and locking a
+  subscription, saving it, and adding a charge. `sqlc diff` is clean.
+  ([`e907747`](https://github.com/RISHII7/pulse/commit/e907747))
+- **`migrate billing`** (`cmd/migrate/main.go`, `Makefile`): `cmd/migrate` knows the name, and
+  `make migrate` runs it.
+  ([`e8ee3f3`](https://github.com/RISHII7/pulse/commit/e8ee3f3))
+
+###### The rules of a subscription: [#88](https://github.com/RISHII7/pulse/pull/88) (`feature/subscription-rules`)
+
+What a subscription is, how it moves, and what a change of price costs, as plain functions with
+no database in them.
+
+- **States** (`internal/billing/states.go`): a status of trialing, active, past due or
+  canceled, and whether it stops when the period ends. `Next` is the one place that moves a
+  subscription: a canceled one refuses everything, and a cancel takes effect at the end of the
+  period it was asked for, not before.
+  ([`e8a95d0`](https://github.com/RISHII7/pulse/commit/e8a95d0))
+- **Every state meets every event** (`states_test.go`): 49 pairs tried against a table of the
+  22 moves that are allowed, and the other 27 must be refused.
+  ([`4509823`](https://github.com/RISHII7/pulse/commit/4509823))
+- **What a subscription is made of** (`internal/billing/billing.go`): `Interval` and the end of
+  its period (a month from the 31st is the last day of a shorter month), `Price`,
+  `Subscription`, and the four errors billing speaks in.
+  ([`90af9e2`](https://github.com/RISHII7/pulse/commit/90af9e2))
+- **`Quote`** (`internal/billing/quote.go`): what moving to another price costs. A move up
+  happens now and credits the unused part of the old price by whole seconds, a move down waits
+  for the period to end, and a trial costs nothing. Every amount is whole cents, rounded in
+  `money.Allocate` and nowhere else.
+  ([`b197a47`](https://github.com/RISHII7/pulse/commit/b197a47))
+- **Tests of the quote** (`quote_test.go`): ten cases worked out by hand in cents, and the
+  ends of months and years.
+  ([`b717d87`](https://github.com/RISHII7/pulse/commit/b717d87))
+
+###### The billing service: [#89](https://github.com/RISHII7/pulse/pull/89) (`feature/billing-service`)
+
+The service that joins the contract, the database and the rules. Every new organization now
+gets a trial of Pro for two weeks.
+
+- **The `Store`** (`internal/billing/store.go`): reads the catalog and the organization's
+  subscription, starts a trial from the sign-up event, applies an event to a subscription,
+  moves it to another price, and writes what a change costs as pending charges and the event
+  that says so, in one transaction, with the subscription locked so that two changes take
+  turns.
+  ([`3e5cfe3`](https://github.com/RISHII7/pulse/commit/3e5cfe3))
+- **A trial for every sign-up** (`trials_test.go`): the same event delivered again and again is
+  one trial, of Pro, from the moment of the sign-up for 14 days. The test fails on Windows most
+  of the time, because it compares a time with nanoseconds to one that Postgres has rounded to
+  microseconds, which is a fault of the test and not of the service.
+  ([`68de19a`](https://github.com/RISHII7/pulse/commit/68de19a))
+- **The `Handler`** (`handler.go`): the seven calls of `BillingService`, each reading the clock
+  once, and one function that gives every error of billing the status a caller can act on.
+  ([`b5e70cb`](https://github.com/RISHII7/pulse/commit/b5e70cb))
+- **`Mount`** (`service.go`): serves the contract on a server, behind the interceptors that
+  enforce who may call what.
+  ([`daea762`](https://github.com/RISHII7/pulse/commit/daea762))
+- **Tests of the service** (`billing_test.go`): a subscription's life through the handler, a
+  catalog the service cannot change, two tenant tables that never leak, every call refusing a
+  caller with no token, and the permission matrix.
+  ([`5ca4bfc`](https://github.com/RISHII7/pulse/commit/5ca4bfc))
+- **`cmd/billing`**: the program. It relays billing's events, consumes sign-ups to start trials,
+  checks tokens against the gateway's keys, serves the contract on `:8083`, and is not ready
+  without Postgres or NATS.
+  ([`6f28ce7`](https://github.com/RISHII7/pulse/commit/6f28ce7))
+
+###### Billing on the public API: [#90](https://github.com/RISHII7/pulse/pull/90) (`feature/billing-gateway`)
+
+Plans and the subscription, behind the door that decides who somebody is.
+
+- **`BILLING_URL`** (`internal/platform/config/config.go`): where billing is, with a
+  `Billing` need that a service names when it talks to it. It defaults to `localhost:8083`,
+  and in prod a service that asks for it and has none fails to start.
+  ([`c246852`](https://github.com/RISHII7/pulse/commit/c246852))
+- **Seven routes** (`internal/gateway/billing.go`, `gateway.go`, `cmd/gateway/main.go`):
+  `GET /v1/plans` for anybody, `GET /v1/subscription` (`billing:read`), and
+  `POST /v1/subscription/start`, `POST /v1/subscription/preview`,
+  `PUT /v1/subscription/price`, `POST` and `DELETE /v1/subscription/cancel`
+  (`billing:manage`, which only an owner has). Money is `{"amount": cents, "currency":
+  "USD"}`, a whole number. What billing refuses comes back with its status: 404, 409, 503.
+  ([`447c0c6`](https://github.com/RISHII7/pulse/commit/447c0c6))
+- **Test** (`internal/gateway/billing_test.go`): plans with no session, a preview refused
+  without one and never sent to billing, the token that billing receives naming the caller's
+  organization, and a refusal from billing coming back word for word.
+  ([`72c90b0`](https://github.com/RISHII7/pulse/commit/72c90b0))
+
+###### Trying billing by hand: [#91](https://github.com/RISHII7/pulse/pull/91) (`feature/try-billing-by-hand`)
+
+- **`api/billing.sh`**: every subscription and every pending charge of every tenant, read from
+  the database as the superuser of a laptop. A tenant is shown by the last six characters of
+  its id.
+  ([`eb45ee0`](https://github.com/RISHII7/pulse/commit/eb45ee0))
+- **`api/billing.http`**: a story for an editor's HTTP client. The pricing page, a trial that
+  starts by itself, a preview and the move up that costs the same, a cancel and its undo, an
+  admin who may read the subscription and not change it, and a second organization with its
+  own trial.
+  ([`c513887`](https://github.com/RISHII7/pulse/commit/c513887))
+
+##### Durable Workflows with Temporal: [#97](https://github.com/RISHII7/pulse/pull/97) (`feature/durable-workflows-with-temporal`)
+
+A subscription lives for months and has things to do on certain days: end a trial, renew a
+period, remind an organization that its trial is about to run out. Until now nothing in Pulse
+woke up by itself to do any of it. Billing now keeps one durable workflow for every
+subscription, in Temporal. It is a story that sleeps until the trial or the period ends,
+wakes up, does what is due, and sleeps again, for as long as the subscription lives and
+whatever happens to the service in the meantime. A workflow only decides, and its activities
+change the world and are safe to run twice. An organization that signs up gets a reminder
+three days before its trial ends, and a trial that ends unpaid is canceled by itself. It is
+built from sub-features, each recorded below with its own pull request and commit links.
+
+###### Temporal, a client for it and settings for a trial: [#93](https://github.com/RISHII7/pulse/pull/93) (`feature/temporal-platform`)
+
+The ground the workflows stand on. Nothing uses it yet.
+
+- **Temporal in Compose** (`docker-compose.yml`): Temporal's development server, with port
+  7233 for services, port 8233 for its web page and a health check like the other services.
+  It keeps everything in memory, so a restart of the container forgets every workflow. The
+  lists of the existing services lose the spaces inside their brackets.
+  ([`a00b99d`](https://github.com/RISHII7/pulse/commit/a00b99d))
+- **Settings** (`internal/platform/config/config.go`): `TEMPORAL_ADDR`, where Temporal lives,
+  defaulting to `localhost:7233` on a laptop and required in prod by a service that asks for
+  `config.Temporal`; and `TRIAL_LENGTH`, how long a new organization's trial lasts, defaulting
+  to `336h`, two weeks, so that a demo can watch a trial end.
+  ([`6c223a3`](https://github.com/RISHII7/pulse/commit/6c223a3))
+- **`durable`** (`internal/platform/durable/durable.go`): `Dial` returns a lazy Temporal
+  client that does not wait for the server, named after the service, with the SDK's log lines
+  going through the service's logger. `Ping` tells a readiness check whether Temporal
+  answers. `go.mod` and `go.sum` gain the Temporal Go SDK and what it needs.
+  ([`0918de7`](https://github.com/RISHII7/pulse/commit/0918de7))
+- **`durabletest`** (`internal/platform/durable/durabletest/durabletest.go`): `Dial(t)` gives
+  an integration test a client for the Compose Temporal, and skips the test when nothing
+  answers within a second.
+  ([`82d1d46`](https://github.com/RISHII7/pulse/commit/82d1d46))
+
+###### A trial that is reminded once: [#94](https://github.com/RISHII7/pulse/pull/94) (`feature/trial-reminder-database`)
+
+What a reminder needs to be sent once, however many times a step runs. Nothing writes it yet.
+
+- **Two subjects** (`internal/platform/events/events.go`): `TrialEnding`
+  (`pulse.billing.trial.ending`), the event that says a trial is about to run out, and
+  `Subscriptions` (`pulse.billing.subscription.>`), a filter for a consumer that wants a
+  subscription's created, changed and canceled events together. The filter does not hear
+  `TrialEnding`, which lives beside the subscription subjects and not below them.
+  ([`b897b54`](https://github.com/RISHII7/pulse/commit/b897b54))
+- **`trial_reminded_at`** (`internal/billing/migrations/00004_trial_reminder.sql`): a nullable
+  timestamp on `subscriptions` that holds the moment the organization was told that its trial
+  ends soon. It has no default, so no existing subscription is rewritten, and the migration has a
+  Down.
+  ([`65748c8`](https://github.com/RISHII7/pulse/commit/65748c8))
+- **`MarkTrialReminded`** (`internal/billing/queries/subscriptions.sql` and the code sqlc
+  generates): marks the tenant's trial as reminded and returns it, in one statement. It returns
+  no row when the trial was marked already or is not a trial any more. `db.Subscription` gains
+  `TrialRemindedAt`, and the queries that return a subscription return it.
+  ([`bf5112b`](https://github.com/RISHII7/pulse/commit/bf5112b))
+
+###### A workflow for every subscription: [#95](https://github.com/RISHII7/pulse/pull/95) (`feature/subscription-lifecycle`)
+
+A subscription that wakes itself up to end a trial, remind it and renew a period.
+
+- **The workflow** (`internal/billing/lifecycle.go`, `activities.go`, `workflows.go`,
+  `store.go` and `cmd/billing/main.go`): `Lifecycle` is one workflow per subscription, with the
+  ID `subscription/<tenant>/<subscription>`. It sleeps until the trial or the period ends,
+  calls an activity, and sleeps again, until the subscription is canceled. It hears about a
+  change as a signal and answers a query called `story`. Version 1 adds a reminder three days
+  before a trial ends. Activities `EndTrial`, `RemindTrial` and `Renew` run as the tenant, look
+  at the row first and change nothing when there is nothing to do, so a second run is harmless.
+  `Workflows.Tell` turns every subscription event into a signal, starting the workflow with the
+  first one and never starting a story that is over, and `RunWorker` runs it all from the
+  `billing` task queue. `Store` gains `EndTrial`, `Renew` and `RemindTrial`, and `NewStore`
+  takes the length of a trial. Billing dials Temporal, reports it on `/readyz`, runs the worker
+  and a consumer `billing-workflows`. One commit, because the files cannot be built apart.
+  ([`5402bbc`](https://github.com/RISHII7/pulse/commit/5402bbc))
+- **Tests of the workflow** (`internal/billing/lifecycle_test.go`): a year and a month of a
+  subscription on the real store with time skipped (a trial, paying from day three, a downgrade,
+  a cancel and its undo, twelve renewals, and a hand-over to a new run), and a trial that ends
+  with no payment.
+  ([`c579557`](https://github.com/RISHII7/pulse/commit/c579557))
+- **Tests of the activities and of the story** (`internal/billing/workflows_test.go`): an
+  activity that runs twice changes nothing the second time, and an event for a story that is
+  over starts nothing.
+  ([`f0ec47a`](https://github.com/RISHII7/pulse/commit/f0ec47a))
+- **Replay** (`internal/billing/replay_test.go`, `internal/billing/testdata/trial.json`): a
+  recorded history of 25 events replayed on today's code, so a change that would break the
+  workflows already running fails the build.
+  ([`8a5c9ed`](https://github.com/RISHII7/pulse/commit/8a5c9ed))
+
+###### Watching the workflows by hand: [#96](https://github.com/RISHII7/pulse/pull/96) (`feature/watch-workflows-by-hand`)
+
+- **`api/story.sh`**: asks every running subscription workflow where it is in its story, and
+  prints a line for each: the tenant by the last six characters of its id, the status, when the
+  trial or period ends, and whether it will end then. It shows what the workflow believes, which
+  is what it will act on.
+  ([`3f4cc3b`](https://github.com/RISHII7/pulse/commit/3f4cc3b))
+- **`api/history.sh`**: saves the history of the newest completed workflow to the file it is
+  given, for the replay test, with the sticky task queue names, which hold the name of the
+  computer, replaced.
+  ([`aece83f`](https://github.com/RISHII7/pulse/commit/aece83f))
+- **`api/lifecycle.http`**: a story for an editor's HTTP client. Two organizations sign up and
+  their trials start, and one starts paying, cancels and takes the cancel back, while the
+  workflow follows.
+  ([`b44614a`](https://github.com/RISHII7/pulse/commit/b44614a))
+
+##### Invoices and Payments: [#104](https://github.com/RISHII7/pulse/pull/104) (`feature/invoices-and-payments`)
+
+Until now billing only wrote down what an organization owes: a trial that ended was canceled,
+and no money moved. Billing now collects it. Every period that starts is billed with an
+invoice, a numbered document with its lines that never changes once it is open, and the
+numbers have no gaps. An organization gives a way to pay as a token from the payment
+provider's own page, and a card number never reaches Pulse. Billing charges each invoice
+once, through a provider that sits behind an interface: payfake, a provider for a laptop that
+signs the webhooks it sends, and an adapter for Stripe that is checked against Stripe's own
+mock. The provider's webhook comes in through a public door where its signature is the only
+proof of who sent it, and each event is acted on once. The subscription's workflow waits to
+hear how the charge went: paid keeps the subscription active, and anything else makes it past
+due. It is built from sub-features, each recorded below with its own pull request and commit
+links.
+
+###### The tables and queries for invoices and payments: [#98](https://github.com/RISHII7/pulse/pull/98) (`feature/invoice-database`)
+
+What getting paid is stored in. Nothing uses it yet.
+
+- **Tenant-leak test helper** (`internal/platform/tenant/tenanttest/tenanttest.go`):
+  `NoLeak` now accepts a Postgres `insufficient_privilege` error (SQLSTATE 42501) from an
+  update or a delete that the role has no privilege for, because that reaches nothing as well.
+  Any other error, and any row touched, still fails it. The tables that exist today grant
+  all four statements, so for them nothing changes.
+  ([`6789eb8`](https://github.com/RISHII7/pulse/commit/6789eb8))
+- **Invoices** (`internal/billing/migrations/00005_invoices.sql`): `invoices` and
+  `invoice_lines`, tenant tables with row security forced. An invoice has a status (draft,
+  open, paid, void or uncollectible), its period, a total with its currency and the provider's
+  payment ID once it is paid. It has a number only once it is finalized, there is one invoice
+  per period of a subscription, and the service may not delete an invoice or change or delete
+  a line. `invoice_numbers` holds the last number given, and the service cannot read it:
+  `next_invoice_number()`, which only `billing_app` may run, takes the next one inside the
+  caller's transaction, so a rollback gives the number back and the numbers have no gaps.
+  ([`3d8e4e4`](https://github.com/RISHII7/pulse/commit/3d8e4e4))
+- **Customers** (`internal/billing/migrations/00006_customers.sql`): `customers`, one row for
+  each organization, with the provider's ID for the customer and for the way it pays, and
+  nothing else. A card number is never kept.
+  ([`ba89ce3`](https://github.com/RISHII7/pulse/commit/ba89ce3))
+- **Provider events** (`internal/billing/migrations/00007_provider_events.sql`):
+  `provider_events`, the ID of every event from the provider that has been acted on. The
+  service may add a row and read one, and never change or delete one, so an event that is
+  delivered twice can be told from a new one.
+  ([`72fa8c0`](https://github.com/RISHII7/pulse/commit/72fa8c0))
+- **Queries** (`internal/billing/queries/invoices.sql`, `payments.sql`, the code sqlc
+  generates and `sqlc.yaml`): nine queries for invoices (find the one of a period, draft,
+  move the pending charges onto it, finalize with the next number, list, get, lock, read its
+  lines, mark paid) and three for payments (get and save a customer, record a provider event
+  and say whether it was new). `sqlc.yaml` maps a nullable bigint to an `*int64`, for the
+  number of a draft.
+  ([`f1a6d3a`](https://github.com/RISHII7/pulse/commit/f1a6d3a))
+
+###### A payment provider behind an interface, and payfake: [#99](https://github.com/RISHII7/pulse/pull/99) (`feature/payment-providers`)
+
+Everything on the provider's side of the money. Billing does not use it yet.
+
+- **Settings** (`internal/platform/config/config.go`): `PAYMENTS_URL`, `PAYMENTS_KEY` and
+  `PAYMENTS_WEBHOOK_SECRET`, and a `config.Payments` need for a service that uses them. On a
+  laptop they default to what payfake starts with, so nothing has to be set. In prod there are
+  no defaults, and a service that asks for the need does not start without the key and the
+  secret.
+  ([`3bc3143`](https://github.com/RISHII7/pulse/commit/3bc3143))
+- **payfake** (`internal/payfake/payfake.go`): a payment provider that runs in a process on a
+  laptop, with its own state in memory. It makes customers and ways to pay from tokens, and
+  never takes a card number: `tok_visa` always pays and `tok_declined` never does. It
+  answers a charge at once as pending, decides a second later and tells our webhook with a
+  signed request, tried again with longer waits until it gets a 2xx. A request with an
+  idempotency key is answered once, word for word, and the same key with another request is
+  refused. It lists its events and sends one again on request.
+  ([`5c1f92d`](https://github.com/RISHII7/pulse/commit/5c1f92d))
+- **The payfake command** (`cmd/payfake/main.go`): serves payfake on port 8090, with its key,
+  its secret and the address of our webhook from `PAYFAKE_API_KEY`, `PAYFAKE_WEBHOOK_SECRET`
+  and `PAYFAKE_WEBHOOK_URL`, and the same defaults as the settings above.
+  ([`92f26b4`](https://github.com/RISHII7/pulse/commit/92f26b4))
+- **The provider interface and its payfake adapter** (`internal/billing/pay/pay.go`,
+  `payfake.go`): `pay.Provider`, the three things billing asks of any provider (`Customer`,
+  `Attach` and `Charge`), the types around it, and `pay.Payfake`, which reaches payfake. A
+  charge's key is the invoice's ID, so a try that runs again is the same charge.
+  ([`3ef3b35`](https://github.com/RISHII7/pulse/commit/3ef3b35))
+- **Signed webhooks** (`internal/billing/pay/webhook.go`, `webhook_test.go`):
+  `pay.VerifyPayfake` checks the signature on the bytes that arrived, with a comparison that
+  takes the same time whatever the answer, and only then the age: more than five minutes from
+  our clock is refused as a replay. A test covers an event as sent, an edited body, an old
+  delivery, another secret and no signature.
+  ([`335d450`](https://github.com/RISHII7/pulse/commit/335d450))
+- **stripe-mock in Compose** (`docker-compose.yml`): Stripe's own mock of its API on port
+  12111, which checks that our calls have the right shape and keeps nothing.
+  ([`d9c5c79`](https://github.com/RISHII7/pulse/commit/d9c5c79))
+- **An adapter for Stripe and the contract** (`internal/billing/pay/stripe.go`,
+  `contract_test.go`, `go.mod` and `go.sum`): `pay.Stripe` does the same three things
+  through Stripe's Go library, and maps a payment intent to what billing knows. One contract
+  test runs on payfake and on stripe-mock, and skips the second when it is not running.
+  ([`ccb21fb`](https://github.com/RISHII7/pulse/commit/ccb21fb))
+
+###### Invoicing and collecting every period: [#100](https://github.com/RISHII7/pulse/pull/100) (`feature/invoicing-and-collection`)
+
+A subscription's workflow bills every period that starts, asks the provider for the money and
+waits to hear how it went.
+
+- **Subjects** (`internal/platform/events/events.go`): `InvoicePaid`
+  (`pulse.billing.invoice.paid`), `InvoicePaymentFailed`
+  (`pulse.billing.invoice.payment_failed`) and `Invoices` (`pulse.billing.invoice.>`), a
+  filter for both. A consumer of `Subscriptions` does not hear an invoice, and a consumer of
+  `Invoices` does not hear a subscription.
+  ([`e23d9c0`](https://github.com/RISHII7/pulse/commit/e23d9c0))
+- **`InvoicePayment`** (`proto/pulse/billing/v1/events.proto` and the code buf generates):
+  the message that travels on those subjects: the invoice, its subscription, its number and
+  why a payment failed. The change is additive.
+  ([`c80888e`](https://github.com/RISHII7/pulse/commit/c80888e))
+- **Invoices, accounts and the provider's events in the store** (`internal/billing/invoices.go`,
+  `accounts.go`, `store.go` and `billing.go`): `Store.Invoice` bills the current period in
+  one transaction: it moves everything pending onto an invoice, finalizes it with the next
+  number and marks it paid at once when it totals nothing. A period that has its invoice gets
+  that one back, and a period with nothing owed makes no invoice and takes no number.
+  `Received` acts on an event from the provider once, because the event's ID is kept in the
+  same transaction as what it did, refuses an amount that is not the invoice's, and announces
+  the result; a late failure never takes a payment back. `EndTrial` now converts a trial that
+  ends with a way to pay on file, and still cancels one without. `PayNow` ends a trial early,
+  and `Settle` moves the subscription on from the invoice itself.
+  ([`5bfdc1b`](https://github.com/RISHII7/pulse/commit/5bfdc1b))
+- **Collecting** (`internal/billing/lifecycle.go`, `activities.go`, `workflows.go`,
+  `handler.go`, `cmd/billing/main.go` and their tests): after a period starts the workflow
+  bills it, charges the invoice with the invoice's ID as the key, and waits for a `payment`
+  signal for an hour, then settles from the invoice itself: paid keeps the subscription active,
+  anything else makes it past due. The step is behind a version. `Workflows.Paid` turns the
+  invoice events into that signal, and billing runs a consumer, `billing-payments`, for it.
+  `StartSubscription` ends the trial now and leaves the conversion and the charge to the
+  workflow; it needs a way to pay. One commit, because `NewHandler` and `RunWorker` each gain
+  an argument and `cmd/billing` calls both. The new tests cover an invoice that takes what is
+  owed once, numbers with no gaps, events that act once, and a trial that ends paid, declined or
+  unanswered.
+  ([`59dd888`](https://github.com/RISHII7/pulse/commit/59dd888))
+
+###### Attaching a way to pay, reading invoices and hearing from the provider: [#101](https://github.com/RISHII7/pulse/pull/101) (`feature/payments-contract`)
+
+Billing's contract gains four calls and the handler answers them.
+
+- **`AttachPaymentMethod`, `ListInvoices`, `GetInvoice` and `ReceivePaymentEvent`**
+  (`proto/pulse/billing/v1/billing.proto`, the code buf generates, and
+  `internal/billing/payments.go`): attaching takes a token from the provider's own page, never
+  a card number, makes the organization a customer at the provider the first time, and saves its
+  way to pay; it needs `billing:manage`. Listing and reading invoices, newest first and with
+  their lines, need `billing:read`, and an ID that is malformed or another organization's is
+  `NotFound`. `ReceivePaymentEvent` is the provider's webhook: it asks for no permission, takes
+  the signature and the body as they arrived, checks the signature before anything else and acts
+  on the event once, answering whether it was a duplicate. The change is additive. The proto, the
+  generated code and the handler are one commit, because the generated interface asks for the
+  four methods and the handler needs the generated types.
+  ([`2c109d2`](https://github.com/RISHII7/pulse/commit/2c109d2))
+
+###### Routing a way to pay, the invoices and the provider's webhook: [#102](https://github.com/RISHII7/pulse/pull/102) (`feature/payments-gateway`)
+
+The gateway routes the four new billing calls.
+
+- **Invoices and the handlers** (`internal/gateway/invoices.go`): an invoice is its ID, number,
+  status, period, total, lines and, once paid, the time it was paid, in the same amount and
+  currency pair as the subscription. Attaching a way to pay answers 204, listing answers
+  `{"invoices": [...]}` and an empty list is `[]`, and reading one answers it as a flat object.
+  ([`e9f8de2`](https://github.com/RISHII7/pulse/commit/e9f8de2))
+- **Routes** (`internal/gateway/gateway.go`): `PUT /v1/payment-method`, `GET /v1/invoices` and
+  `GET /v1/invoices/{id}` need a session, and what billing refuses comes back with its status.
+  `POST /v1/webhooks/payfake` needs none: it passes the body, at most 64 KiB, to billing byte for
+  byte with its signature, and billing, which holds the secret, is the one that checks it.
+  ([`0c0e219`](https://github.com/RISHII7/pulse/commit/0c0e219))
+- **`TestPaymentWebhook`** (`internal/gateway/billing_test.go`): the webhook gets through with no
+  session and arrives untouched, and the same call from another site is refused.
+  ([`ed5b770`](https://github.com/RISHII7/pulse/commit/ed5b770))
+
+###### Trying payments by hand: [#103](https://github.com/RISHII7/pulse/pull/103) (`feature/try-payments-by-hand`)
+
+Scripts in `api/` to see the feature work. No code changes.
+
+- **`payments.http` and `payfake.http`**: an organization that gives a way to pay, and is invoiced
+  and paid, and one that is declined, through the gateway; and payfake's own API, with a keyed
+  charge. ([`e4775d6`](https://github.com/RISHII7/pulse/commit/e4775d6))
+- **`replay.sh`**: sends one of payfake's deliveries again, as it was or edited, to show that a
+  duplicate is recognised and an edited body is refused.
+  ([`6760dbd`](https://github.com/RISHII7/pulse/commit/6760dbd))
+- **`gap.sql` and `numbers.sql`**: a sequence that loses a number that was given back, and
+  `next_invoice_number()` that does not, with its table out of the service's reach.
+  ([`3bb20cf`](https://github.com/RISHII7/pulse/commit/3bb20cf))
+
+##### Failed Payments and Dunning: [#112](https://github.com/RISHII7/pulse/pull/112) (`feature/failed-payments-and-dunning`)
+
+Until now an invoice that was not paid stayed open: the subscription went past due, nothing tried
+the card again, nobody was told, and nothing ever came of it. Billing now chases it. A failed
+payment is tried again on a schedule, and the customer is told each time what happens next. When
+the grace period is over the organization is suspended: its monitors stop being checked, the
+gateway answers 402 to everything but seeing what it owes and paying it, and nothing is deleted.
+Paying brings everything back at once, and an invoice that is never paid is written off and its
+subscription canceled. The schedule is configuration, and a demo can run it in seconds. It is
+built from sub-features, each recorded below with its own pull request and commits.
+
+###### The subjects, columns, queries and settings that dunning needs: [#105](https://github.com/RISHII7/pulse/pull/105) (`feature/dunning-database-and-events`)
+
+The foundations of chasing an invoice, before any behaviour.
+
+- **Subjects** (`internal/platform/events/events.go`): `AttemptFailed`
+  (`pulse.billing.dunning.attempt_failed`), `MethodAttached`
+  (`pulse.billing.payment_method.attached`), `AccountSuspended` and `AccountRestored`
+  (`pulse.billing.account.suspended` and `.restored`), and `Accounts`
+  (`pulse.billing.account.>`), a filter that hears both of the last two.
+  ([`76759ab`](https://github.com/RISHII7/pulse/commit/76759ab))
+- **`AttemptFailed` and `PaymentMethodAttached`** (`proto/pulse/billing/v1/events.proto` and
+  the code buf generates): the message for a failed try, with the try's number and, when they are
+  ahead, the next try and the suspension; and the message for a new way to pay, which carries the
+  subscription. The change is additive. ([`15e187c`](https://github.com/RISHII7/pulse/commit/15e187c))
+- **Migration 00008** (`internal/billing/migrations/00008_dunning.sql`): `invoices.attempts`,
+  how many tries have failed, and `subscriptions.suspended_at`, when billing suspended the
+  organization. ([`2de3e1c`](https://github.com/RISHII7/pulse/commit/2de3e1c))
+- **Queries** (`internal/billing/queries/` and the code sqlc generates): `CountAttempt`, which
+  counts a failed try once, `WriteOff`, which marks an open invoice uncollectible, and
+  `suspended_at` in `SaveSubscription`. ([`4270f8b`](https://github.com/RISHII7/pulse/commit/4270f8b))
+- **`DUNNING_RETRIES`, `DUNNING_GRACE` and `DUNNING_GIVE_UP`**
+  (`internal/platform/config/config.go`): the schedule, with the defaults 72h,96h,168h, 504h and
+  720h. ([`f40d16b`](https://github.com/RISHII7/pulse/commit/f40d16b))
+
+###### Chasing an unpaid invoice in the workflow: [#106](https://github.com/RISHII7/pulse/pull/106) (`feature/dunning-in-the-workflow`)
+
+A subscription that is past due is chased on a schedule, and ends paid or canceled.
+
+- **`GaveUp`** (`internal/billing/states.go`): a past-due subscription can be given up on, and goes
+  to canceled. ([`7db4a1c`](https://github.com/RISHII7/pulse/commit/7db4a1c))
+- **The store** (`internal/billing/store.go`, `invoices.go`, `accounts.go` and `billing.go`):
+  `Failed` counts a failed try at an open invoice once, and announces it with what is ahead;
+  `Suspend` marks a past-due subscription suspended; `GiveUp` looks at the invoice one last time,
+  and either restores the subscription or writes the invoice off and cancels it. `change`
+  announces `AccountSuspended` and `AccountRestored` in the transaction that saves the
+  subscription, and `SaveAccount` announces `PaymentMethodAttached` while one is past due.
+  ([`0af6697`](https://github.com/RISHII7/pulse/commit/0af6697))
+- **Dunning in the workflow** (`internal/billing/dunning.go`, `lifecycle.go`, `activities.go`,
+  `workflows.go`, `cmd/billing/main.go` and `TestDunning`): after a period's invoice is charged and
+  not paid, the workflow lays out the steps of the schedule, tries again with a key for each try,
+  tells the customer each time, suspends the organization when the grace period is over, and gives
+  up when the time to give up is. A new way to pay is tried at once, news of a payment ends it, and
+  the schedule is kept in the workflow's history. It is behind a version, and one commit, because
+  `RunWorker` gains an argument and the tests need each other.
+  ([`64e92f2`](https://github.com/RISHII7/pulse/commit/64e92f2))
+- **Replay of every saved history** (`internal/billing/replay_test.go`, `api/history.sh` and
+  `testdata/past_due.json`): `TestReplay` plays every file in `testdata`; `history.sh` can save a
+  running workflow; `past_due.json` is the recorded history of a subscription in the middle of
+  dunning. ([`0f3a4a9`](https://github.com/RISHII7/pulse/commit/0f3a4a9))
+
+###### Sessions that say an organization is suspended: [#107](https://github.com/RISHII7/pulse/pull/107) (`feature/suspension-in-identity`)
+
+Identity keeps billing's word on each organization, and a session lookup says whether it is suspended.
+
+- **Migration 00012** (`internal/identity/migrations/00012_standings.sql`): `standings`, billing's
+  word on each organization with the time it was said, and `processed_events`.
+  ([`17cb408`](https://github.com/RISHII7/pulse/commit/17cb408))
+- **Queries** (`internal/identity/queries/` and the code sqlc generates): `GetSession` joins the
+  standing and returns `suspended`, false when billing has said nothing, and `SetStanding` stores
+  a word unless a newer one is there. ([`b7071e2`](https://github.com/RISHII7/pulse/commit/b7071e2))
+- **`Session.suspended`** (`proto/pulse/identity/v1/auth.proto` and the code buf generates): a new
+  field. The change is additive. ([`3301035`](https://github.com/RISHII7/pulse/commit/3301035))
+- **`LookupSession`** (`internal/identity/auth.go` and `auth_store.go`): answers with the standing.
+  ([`a02816d`](https://github.com/RISHII7/pulse/commit/a02816d))
+- **`Standing` and `TestSessionsSaySuspended`** (`internal/identity/standings.go`): the handler for
+  billing's suspension and restoration, applied once, and an old word that arrives late changes
+  nothing. ([`7fce029`](https://github.com/RISHII7/pulse/commit/7fce029))
+- **The consumer** (`cmd/identity/main.go`): `identity-standings`, on `events.Accounts`.
+  ([`d6386a1`](https://github.com/RISHII7/pulse/commit/d6386a1))
+
+###### Monitors that stop while an organization is suspended: [#108](https://github.com/RISHII7/pulse/pull/108) (`feature/suspension-in-monitor`)
+
+Monitor takes a suspended organization's monitors off the schedule, and puts them back.
+
+- **Migration 00008** (`internal/monitor/migrations/00008_standings.sql`): `standings`, billing's
+  word on each tenant with the time it was said, and `processed_events`.
+  ([`8d54601`](https://github.com/RISHII7/pulse/commit/8d54601))
+- **Queries** (`internal/monitor/queries/schedule.sql` and the code sqlc generates):
+  `SetStanding`, which stores a word unless a newer one is there, `UnscheduleAll` and
+  `ScheduleAll`, which puts back every monitor that is not paused, each first due at a random
+  moment of its interval. ([`0682058`](https://github.com/RISHII7/pulse/commit/0682058))
+- **`Standing` and `TestStandings`** (`internal/monitor/standings.go`): a suspension takes the
+  tenant's monitors off the schedule and a restoration puts them back, nothing is deleted, what a
+  tenant paused stays paused, and an old word that arrives late changes nothing.
+  ([`44ae88e`](https://github.com/RISHII7/pulse/commit/44ae88e))
+- **The consumer** (`cmd/monitor/main.go`): `monitor-standings`, on `events.Accounts`.
+  ([`88861be`](https://github.com/RISHII7/pulse/commit/88861be))
+
+###### The gateway refuses a suspended organization: [#109](https://github.com/RISHII7/pulse/pull/109) (`feature/suspension-at-the-gateway`)
+
+A suspended organization is answered with 402 Payment Required, and can still see what it owes and pay.
+
+- **402 in `identify`** (`internal/gateway/identify.go`): when the session says the organization is
+  suspended, every route answers `payment_required` before a token is signed or a service is
+  called, except `GET /v1/me`, `GET /v1/subscription`, `GET /v1/invoices`,
+  `GET /v1/invoices/{id}` and `PUT /v1/payment-method`. A route that is added later is closed
+  until it is listed. ([`f3ae394`](https://github.com/RISHII7/pulse/commit/f3ae394))
+- **`TestSuspendedOrganization`** (`internal/gateway/suspended_test.go`): the five routes answer, and
+  seven others, monitors, members, invitations, the price and the cancel, answer 402.
+  ([`d2f0ae9`](https://github.com/RISHII7/pulse/commit/d2f0ae9))
+
+###### Telling the customer: [#110](https://github.com/RISHII7/pulse/pull/110) (`feature/dunning-emails`)
+
+notify writes to an organization's billing contact about its payments.
+
+- **Contacts** (`internal/notify/migrations/00002_contacts.sql` and `contacts.go`): notify's own
+  copy of who to write to about each organization's bills, with a forced row policy, filled by
+  `SaveContact` from the sign-up event. ([`21186d2`](https://github.com/RISHII7/pulse/commit/21186d2))
+- **The emails** (`internal/notify/billing.go`): one email for each failed try, saying when the
+  next try is or, at the end, when the organization is suspended; one for a suspension; and one
+  when it is paid up again. Each is sent once however many times the event arrives, and fails
+  with "no contact yet" until the sign-up is read, so the consumer tries again.
+  `TestBillingEmailsOnce` and `TestContactsDoNotLeak`. ([`34da0e5`](https://github.com/RISHII7/pulse/commit/34da0e5))
+- **The consumers** (`cmd/notify/main.go`): `notify-contacts`, `notify-dunning` and
+  `notify-accounts`. ([`1f8e38d`](https://github.com/RISHII7/pulse/commit/1f8e38d))
+
+###### Trying dunning by hand: [#111](https://github.com/RISHII7/pulse/pull/111) (`feature/try-dunning-by-hand`)
+
+Scripts in `api/` to watch dunning happen. No code changes.
+
+- **`dunning.http`**: one organization whose card declines and one that pays, with their
+  subscription, monitors and invoices read along the way, and a working card added afterwards. It
+  needs billing started on a schedule in seconds. ([`d818cd5`](https://github.com/RISHII7/pulse/commit/d818cd5))
+- **`checks.sh`**: every monitor, its checks of the last minute, and whether it is on the schedule,
+  as the superuser so every tenant is seen. ([`e1671b8`](https://github.com/RISHII7/pulse/commit/e1671b8))
 
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main

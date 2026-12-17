@@ -20,15 +20,24 @@ type Config struct {
 	MigrateURL      string
 	IdentityURL     string
 	MonitorURL      string
+	BillingURL      string
 	SigningKey      string // the gateway's private key, for internal tokens
 	JWKSURL         string // where the gateway publishes the public half
 	RedisURL        string
 	NATSURL         string // where services tell each other what happened
+	TemporalAddr    string // where durable workflows live, as host:port
+	PaymentsURL     string // the payment provider's API
+	PaymentsKey     string // our secret key at the provider
+	WebhookSecret   string // what the provider signs its webhooks with
 	SMTPAddr        string // the mail server, as host:port
 	MailFrom        string // the address our email comes from
 	PublicURL       string // where the world reaches the gateway: links in emails start with it
 	LogLevel        slog.Level
 	ShutdownTimeout time.Duration
+	TrialLength     time.Duration    // billing: how long a new organization's trial lasts
+	Retries         []time.Duration  // billing: after a failed payment, how long until each next try
+	Grace           time.Duration    // billing: from a failed payment until the organization is suspended
+	GiveUp          time.Duration    // billing: from the suspension until the invoice is written off
 	EgressAllow     []netip.AddrPort // dev only: what the egress guard lets through anyway
 }
 
@@ -40,11 +49,14 @@ const (
 	Migrate              // the same database, as the role that owns its tables
 	Identity             // the identity service
 	Monitor              // the monitor service
+	Billing              // the billing service
 	Signing              // the private key that signs internal tokens
 	JWKS                 // the gateway's public keys, to check those tokens
 	Redis                // counters that every copy of a service shares
 	Mail                 // a mail server, a sender, and the public address for links
 	NATS                 // the event stream between services
+	Temporal             // the server that keeps durable workflows
+	Payments             // the payment provider: where it is, our key, and its webhook secret
 )
 
 // Load reads one service's config through getenv. On a laptop everything has a default,
@@ -58,6 +70,7 @@ func Load(service, addr string, getenv func(string) string, needs ...Need) (Conf
 		MigrateURL:  getenv("MIGRATE_URL"),
 		IdentityURL: getenv("IDENTITY_URL"),
 		MonitorURL:  getenv("MONITOR_URL"),
+		BillingURL:  getenv("BILLING_URL"),
 		SigningKey:  getenv("TOKEN_SIGNING_KEY"),
 		JWKSURL:     getenv("JWKS_URL"),
 		RedisURL:    getenv("REDIS_URL"),
@@ -65,6 +78,8 @@ func Load(service, addr string, getenv func(string) string, needs ...Need) (Conf
 		SMTPAddr:    getenv("SMTP_ADDR"),
 		MailFrom:    getenv("MAIL_FROM"),
 		PublicURL:   getenv("PUBLIC_URL"),
+		PaymentsURL: getenv("PAYMENTS_URL"),
+		PaymentsKey: getenv("PAYMENTS_KEY"),
 	}
 	var errs []error
 	if err := c.LogLevel.UnmarshalText([]byte(or(getenv("LOG_LEVEL"), "info"))); err != nil {
@@ -75,6 +90,27 @@ func Load(service, addr string, getenv func(string) string, needs ...Need) (Conf
 		errs = append(errs, fmt.Errorf("SHUTDOWN_TIMEOUT: %w", err))
 	}
 	c.ShutdownTimeout = d
+	c.TemporalAddr = getenv("TEMPORAL_ADDR")
+	c.WebhookSecret = getenv("PAYMENTS_WEBHOOK_SECRET")
+	// Two weeks, unless a demo needs a trial it can watch end.
+	if c.TrialLength, err = time.ParseDuration(or(getenv("TRIAL_LENGTH"), "336h")); err != nil {
+		errs = append(errs, fmt.Errorf("TRIAL_LENGTH: %w", err))
+	}
+	// Try again after three days, four more and a week more. Suspend after three
+	// weeks, and give up a month after that.
+	for wait := range strings.SplitSeq(or(getenv("DUNNING_RETRIES"), "72h,96h,168h"), ",") {
+		retry, err := time.ParseDuration(wait)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("DUNNING_RETRIES: %w", err))
+		}
+		c.Retries = append(c.Retries, retry)
+	}
+	if c.Grace, err = time.ParseDuration(or(getenv("DUNNING_GRACE"), "504h")); err != nil {
+		errs = append(errs, fmt.Errorf("DUNNING_GRACE: %w", err))
+	}
+	if c.GiveUp, err = time.ParseDuration(or(getenv("DUNNING_GIVE_UP"), "720h")); err != nil {
+		errs = append(errs, fmt.Errorf("DUNNING_GIVE_UP: %w", err))
+	}
 	for addr := range strings.SplitSeq(getenv("EGRESS_ALLOW"), ",") {
 		if addr == "" {
 			continue
@@ -92,12 +128,18 @@ func Load(service, addr string, getenv func(string) string, needs ...Need) (Conf
 		c.MigrateURL = or(c.MigrateURL, devURL(service, "owner"))
 		c.IdentityURL = or(c.IdentityURL, "http://localhost:8081")
 		c.MonitorURL = or(c.MonitorURL, "http://localhost:8082")
+		c.BillingURL = or(c.BillingURL, "http://localhost:8083")
 		c.JWKSURL = or(c.JWKSURL, "http://localhost:8080/.well-known/jwks.json")
 		c.RedisURL = or(c.RedisURL, "redis://localhost:6379")
 		c.NATSURL = or(c.NATSURL, "nats://localhost:4222")
+		c.TemporalAddr = or(c.TemporalAddr, "localhost:7233")
 		c.SMTPAddr = or(c.SMTPAddr, "localhost:1025")
 		c.MailFrom = or(c.MailFrom, "hello@pulse.test")
 		c.PublicURL = or(c.PublicURL, "http://localhost:8080")
+		// payfake, and the throwaway key and secret it starts with.
+		c.PaymentsURL = or(c.PaymentsURL, "http://localhost:8090")
+		c.PaymentsKey = or(c.PaymentsKey, "sk_test_payfake")
+		c.WebhookSecret = or(c.WebhookSecret, "whsec_payfake_dev")
 	case "prod":
 		if c.DatabaseURL == "" && slices.Contains(needs, Database) {
 			errs = append(errs, errors.New("DATABASE_URL is required in prod"))
@@ -111,6 +153,9 @@ func Load(service, addr string, getenv func(string) string, needs ...Need) (Conf
 		if c.MonitorURL == "" && slices.Contains(needs, Monitor) {
 			errs = append(errs, errors.New("MONITOR_URL is required in prod"))
 		}
+		if c.BillingURL == "" && slices.Contains(needs, Billing) {
+			errs = append(errs, errors.New("BILLING_URL is required in prod"))
+		}
 		if c.SigningKey == "" && slices.Contains(needs, Signing) {
 			errs = append(errs, errors.New("TOKEN_SIGNING_KEY is required in prod"))
 		}
@@ -122,6 +167,12 @@ func Load(service, addr string, getenv func(string) string, needs ...Need) (Conf
 		}
 		if c.NATSURL == "" && slices.Contains(needs, NATS) {
 			errs = append(errs, errors.New("NATS_URL is required in prod"))
+		}
+		if c.TemporalAddr == "" && slices.Contains(needs, Temporal) {
+			errs = append(errs, errors.New("TEMPORAL_ADDR is required in prod"))
+		}
+		if slices.Contains(needs, Payments) && (c.PaymentsKey == "" || c.WebhookSecret == "") {
+			errs = append(errs, errors.New("PAYMENTS_KEY and PAYMENTS_WEBHOOK_SECRET are required in prod"))
 		}
 		if len(c.EgressAllow) > 0 {
 			errs = append(errs, errors.New("EGRESS_ALLOW is for development, and never for prod"))

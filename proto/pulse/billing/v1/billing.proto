@@ -1,0 +1,202 @@
+syntax = "proto3";
+
+package pulse.billing.v1;
+
+import "google/protobuf/timestamp.proto";
+import "pulse/authz/v1/options.proto";
+
+// What Pulse sells, and what each organization pays for. Every amount is a
+// whole number of the currency's smallest unit, never a float.
+service BillingService {
+  // ListPlans is the catalog. It's on the pricing page, for anybody to read.
+  rpc ListPlans(ListPlansRequest) returns (ListPlansResponse) {
+    option (pulse.authz.v1.open) = true;
+  }
+  rpc GetSubscription(GetSubscriptionRequest) returns (GetSubscriptionResponse) {
+    option (pulse.authz.v1.requires) = "billing:read";
+  }
+  // StartSubscription ends the trial now, so the first period is charged at once.
+  // It needs a way to pay.
+  rpc StartSubscription(StartSubscriptionRequest) returns (StartSubscriptionResponse) {
+    option (pulse.authz.v1.requires) = "billing:manage";
+  }
+  // PreviewChange says what moving to another price would cost, and changes nothing.
+  rpc PreviewChange(PreviewChangeRequest) returns (PreviewChangeResponse) {
+    option (pulse.authz.v1.requires) = "billing:manage";
+  }
+  // ChangePrice moves to another price: up at once, and down when the period ends.
+  rpc ChangePrice(ChangePriceRequest) returns (ChangePriceResponse) {
+    option (pulse.authz.v1.requires) = "billing:manage";
+  }
+  // CancelSubscription stops it when the period ends, and UndoCancel takes that back.
+  rpc CancelSubscription(CancelSubscriptionRequest) returns (CancelSubscriptionResponse) {
+    option (pulse.authz.v1.requires) = "billing:manage";
+  }
+  rpc UndoCancel(UndoCancelRequest) returns (UndoCancelResponse) {
+    option (pulse.authz.v1.requires) = "billing:manage";
+  }
+  // AttachPaymentMethod makes a token from the provider's own payment page the
+  // organization's way to pay. A card number never comes this way.
+  rpc AttachPaymentMethod(AttachPaymentMethodRequest) returns (AttachPaymentMethodResponse) {
+    option (pulse.authz.v1.requires) = "billing:manage";
+  }
+  rpc ListInvoices(ListInvoicesRequest) returns (ListInvoicesResponse) {
+    option (pulse.authz.v1.requires) = "billing:read";
+  }
+  rpc GetInvoice(GetInvoiceRequest) returns (GetInvoiceResponse) {
+    option (pulse.authz.v1.requires) = "billing:read";
+  }
+  // ReceivePaymentEvent is the payment provider's webhook. There's nobody to
+  // log in: the signature on the payload is the only proof of who sent it.
+  rpc ReceivePaymentEvent(ReceivePaymentEventRequest) returns (ReceivePaymentEventResponse) {
+    option (pulse.authz.v1.open) = true;
+  }
+}
+
+message Money {
+  // In minor units: cents, for USD.
+  int64 amount = 1;
+  string currency = 2;
+}
+
+message Price {
+  string id = 1;
+  // "month" or "year".
+  string interval = 2;
+  Money amount = 3;
+}
+
+message Plan {
+  string id = 1;
+  string name = 2;
+  repeated Price prices = 3;
+}
+
+message Subscription {
+  string id = 1;
+  string plan_id = 2;
+  string price_id = 3;
+  // "trialing", "active", "past_due" or "canceled".
+  string status = 4;
+  google.protobuf.Timestamp current_period_start = 5;
+  google.protobuf.Timestamp current_period_end = 6;
+  google.protobuf.Timestamp trial_end = 7;
+  bool cancel_at_period_end = 8;
+  // A downgrade, waiting for the period to end.
+  string next_price_id = 9;
+}
+
+// A Change is what moving to another price costs.
+message Change {
+  string price_id = 1;
+  // Now, or when the period ends.
+  google.protobuf.Timestamp effective_at = 2;
+  // Back for the unused part of the old price, and owed for the new one.
+  Money credit = 3;
+  Money charge = 4;
+  // The charge, minus the credit.
+  Money total = 5;
+  google.protobuf.Timestamp period_end = 6;
+}
+
+message ListPlansRequest {}
+
+message ListPlansResponse {
+  repeated Plan plans = 1;
+}
+
+message GetSubscriptionRequest {}
+
+message GetSubscriptionResponse {
+  Subscription subscription = 1;
+}
+
+message StartSubscriptionRequest {}
+
+message StartSubscriptionResponse {
+  Subscription subscription = 1;
+}
+
+message PreviewChangeRequest {
+  string price_id = 1;
+}
+
+message PreviewChangeResponse {
+  Change change = 1;
+}
+
+message ChangePriceRequest {
+  string price_id = 1;
+}
+
+message ChangePriceResponse {
+  Subscription subscription = 1;
+  Change change = 2;
+}
+
+message CancelSubscriptionRequest {}
+
+message CancelSubscriptionResponse {
+  Subscription subscription = 1;
+}
+
+message UndoCancelRequest {}
+
+message UndoCancelResponse {
+  Subscription subscription = 1;
+}
+
+message AttachPaymentMethodRequest {
+  // From the provider's page, like tok_visa.
+  string token = 1;
+}
+
+message AttachPaymentMethodResponse {}
+
+// An Invoice is what an organization owes for one period. Once it's open,
+// nothing on it changes.
+message Invoice {
+  string id = 1;
+  // Ours, in order, with no gaps. Zero while it's a draft.
+  int64 number = 2;
+  // "draft", "open", "paid", "void" or "uncollectible".
+  string status = 3;
+  google.protobuf.Timestamp period_start = 4;
+  google.protobuf.Timestamp period_end = 5;
+  Money total = 6;
+  repeated Line lines = 7;
+  google.protobuf.Timestamp paid_at = 8;
+}
+
+message Line {
+  string description = 1;
+  Money amount = 2;
+}
+
+message ListInvoicesRequest {}
+
+message ListInvoicesResponse {
+  repeated Invoice invoices = 1;
+}
+
+message GetInvoiceRequest {
+  string id = 1;
+}
+
+message GetInvoiceResponse {
+  Invoice invoice = 1;
+}
+
+message ReceivePaymentEventRequest {
+  // Who sent it, like "payfake".
+  string provider = 1;
+  // The signature header, as it arrived.
+  string signature = 2;
+  // The body, byte for byte: the signature is over these exact bytes.
+  bytes payload = 3;
+}
+
+message ReceivePaymentEventResponse {
+  // We had this event already, and it changed nothing.
+  bool duplicate = 1;
+}

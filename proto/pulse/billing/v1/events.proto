@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package pulse.billing.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// The facts billing publishes, on pulse.billing.subscription.created, .changed
+// and .canceled. Each one carries the subscription as it is now, so nobody
+// has to call back and ask. No amounts, and nothing about how anybody pays.
+message SubscriptionChanged {
+  string subscription_id = 1;
+  string plan_id = 2;
+  string price_id = 3;
+  string status = 4;
+  bool cancel_at_period_end = 5;
+  google.protobuf.Timestamp current_period_end = 6;
+}
+
+// How an invoice's payment went, on pulse.billing.invoice.paid and
+// pulse.billing.invoice.payment_failed.
+message InvoicePayment {
+  string invoice_id = 1;
+  string subscription_id = 2;
+  int64 number = 3;
+  // Why it failed.
+  string reason = 4;
+}
+
+// A try at an unpaid invoice failed, on pulse.billing.dunning.attempt_failed.
+// It says what happens next, so the customer can be told.
+message AttemptFailed {
+  string invoice_id = 1;
+  int64 invoice_number = 2;
+  // Which try failed, counting from one.
+  int32 attempt = 3;
+  // When we try again. Not set when there are no tries left.
+  google.protobuf.Timestamp next_attempt_at = 4;
+  // When the organization is suspended, unless it pays first. Not set once it is.
+  google.protobuf.Timestamp suspend_at = 5;
+}
+
+// A new way to pay while a subscription is past due, on
+// pulse.billing.payment_method.attached. Its workflow tries it at once.
+message PaymentMethodAttached {
+  string subscription_id = 1;
+}
