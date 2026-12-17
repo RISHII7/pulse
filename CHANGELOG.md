@@ -2427,4 +2427,24 @@ A subscription that is past due is chased on a schedule, and ends paid or cancel
   running workflow; `past_due.json` is the recorded history of a subscription in the middle of
   dunning. ([`0f3a4a9`](https://github.com/RISHII7/pulse/commit/0f3a4a9))
 
+###### Sessions that say an organization is suspended: [#107](https://github.com/RISHII7/pulse/pull/107) (`feature/suspension-in-identity`)
+
+Identity keeps billing's word on each organization, and a session lookup says whether it is suspended.
+
+- **Migration 00012** (`internal/identity/migrations/00012_standings.sql`): `standings`, billing's
+  word on each organization with the time it was said, and `processed_events`.
+  ([`17cb408`](https://github.com/RISHII7/pulse/commit/17cb408))
+- **Queries** (`internal/identity/queries/` and the code sqlc generates): `GetSession` joins the
+  standing and returns `suspended`, false when billing has said nothing, and `SetStanding` stores
+  a word unless a newer one is there. ([`b7071e2`](https://github.com/RISHII7/pulse/commit/b7071e2))
+- **`Session.suspended`** (`proto/pulse/identity/v1/auth.proto` and the code buf generates): a new
+  field. The change is additive. ([`3301035`](https://github.com/RISHII7/pulse/commit/3301035))
+- **`LookupSession`** (`internal/identity/auth.go` and `auth_store.go`): answers with the standing.
+  ([`a02816d`](https://github.com/RISHII7/pulse/commit/a02816d))
+- **`Standing` and `TestSessionsSaySuspended`** (`internal/identity/standings.go`): the handler for
+  billing's suspension and restoration, applied once, and an old word that arrives late changes
+  nothing. ([`7fce029`](https://github.com/RISHII7/pulse/commit/7fce029))
+- **The consumer** (`cmd/identity/main.go`): `identity-standings`, on `events.Accounts`.
+  ([`d6386a1`](https://github.com/RISHII7/pulse/commit/d6386a1))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
