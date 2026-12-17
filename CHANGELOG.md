@@ -2401,4 +2401,30 @@ The foundations of chasing an invoice, before any behaviour.
   (`internal/platform/config/config.go`): the schedule, with the defaults 72h,96h,168h, 504h and
   720h. ([`f40d16b`](https://github.com/RISHII7/pulse/commit/f40d16b))
 
+###### Chasing an unpaid invoice in the workflow: [#106](https://github.com/RISHII7/pulse/pull/106) (`feature/dunning-in-the-workflow`)
+
+A subscription that is past due is chased on a schedule, and ends paid or canceled.
+
+- **`GaveUp`** (`internal/billing/states.go`): a past-due subscription can be given up on, and goes
+  to canceled. ([`7db4a1c`](https://github.com/RISHII7/pulse/commit/7db4a1c))
+- **The store** (`internal/billing/store.go`, `invoices.go`, `accounts.go` and `billing.go`):
+  `Failed` counts a failed try at an open invoice once, and announces it with what is ahead;
+  `Suspend` marks a past-due subscription suspended; `GiveUp` looks at the invoice one last time,
+  and either restores the subscription or writes the invoice off and cancels it. `change`
+  announces `AccountSuspended` and `AccountRestored` in the transaction that saves the
+  subscription, and `SaveAccount` announces `PaymentMethodAttached` while one is past due.
+  ([`0af6697`](https://github.com/RISHII7/pulse/commit/0af6697))
+- **Dunning in the workflow** (`internal/billing/dunning.go`, `lifecycle.go`, `activities.go`,
+  `workflows.go`, `cmd/billing/main.go` and `TestDunning`): after a period's invoice is charged and
+  not paid, the workflow lays out the steps of the schedule, tries again with a key for each try,
+  tells the customer each time, suspends the organization when the grace period is over, and gives
+  up when the time to give up is. A new way to pay is tried at once, news of a payment ends it, and
+  the schedule is kept in the workflow's history. It is behind a version, and one commit, because
+  `RunWorker` gains an argument and the tests need each other.
+  ([`64e92f2`](https://github.com/RISHII7/pulse/commit/64e92f2))
+- **Replay of every saved history** (`internal/billing/replay_test.go`, `api/history.sh` and
+  `testdata/past_due.json`): `TestReplay` plays every file in `testdata`; `history.sh` can save a
+  running workflow; `past_due.json` is the recorded history of a subscription in the middle of
+  dunning. ([`0f3a4a9`](https://github.com/RISHII7/pulse/commit/0f3a4a9))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
