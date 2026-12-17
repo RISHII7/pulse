@@ -2493,4 +2493,14 @@ notify writes to an organization's billing contact about its payments.
 - **The consumers** (`cmd/notify/main.go`): `notify-contacts`, `notify-dunning` and
   `notify-accounts`. ([`1f8e38d`](https://github.com/RISHII7/pulse/commit/1f8e38d))
 
+###### Trying dunning by hand: [#111](https://github.com/RISHII7/pulse/pull/111) (`feature/try-dunning-by-hand`)
+
+Scripts in `api/` to watch dunning happen. No code changes.
+
+- **`dunning.http`**: one organization whose card declines and one that pays, with their
+  subscription, monitors and invoices read along the way, and a working card added afterwards. It
+  needs billing started on a schedule in seconds. ([`d818cd5`](https://github.com/RISHII7/pulse/commit/d818cd5))
+- **`checks.sh`**: every monitor, its checks of the last minute, and whether it is on the schedule,
+  as the superuser so every tenant is seen. ([`e1671b8`](https://github.com/RISHII7/pulse/commit/e1671b8))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
