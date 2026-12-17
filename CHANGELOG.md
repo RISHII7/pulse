@@ -2478,4 +2478,19 @@ A suspended organization is answered with 402 Payment Required, and can still se
   seven others, monitors, members, invitations, the price and the cancel, answer 402.
   ([`d2f0ae9`](https://github.com/RISHII7/pulse/commit/d2f0ae9))
 
+###### Telling the customer: [#110](https://github.com/RISHII7/pulse/pull/110) (`feature/dunning-emails`)
+
+notify writes to an organization's billing contact about its payments.
+
+- **Contacts** (`internal/notify/migrations/00002_contacts.sql` and `contacts.go`): notify's own
+  copy of who to write to about each organization's bills, with a forced row policy, filled by
+  `SaveContact` from the sign-up event. ([`21186d2`](https://github.com/RISHII7/pulse/commit/21186d2))
+- **The emails** (`internal/notify/billing.go`): one email for each failed try, saying when the
+  next try is or, at the end, when the organization is suspended; one for a suspension; and one
+  when it is paid up again. Each is sent once however many times the event arrives, and fails
+  with "no contact yet" until the sign-up is read, so the consumer tries again.
+  `TestBillingEmailsOnce` and `TestContactsDoNotLeak`. ([`34da0e5`](https://github.com/RISHII7/pulse/commit/34da0e5))
+- **The consumers** (`cmd/notify/main.go`): `notify-contacts`, `notify-dunning` and
+  `notify-accounts`. ([`1f8e38d`](https://github.com/RISHII7/pulse/commit/1f8e38d))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
