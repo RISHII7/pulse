@@ -21,8 +21,8 @@ once it has a first release.
 
 Pulse has no release yet. The `main` branch holds only the project's front-door
 and governance files. Code arrives with the first release. The Foundations epic, the
-Identity and Access epic and the Events and Background Work epic have been merged into
-`develop`, and `main` is not updated until a release is cut from it.
+Identity and Access epic, the Events and Background Work epic and the Billing epic have been
+merged into `develop`, and `main` is not updated until a release is cut from it.
 
 ### Added
 
@@ -1908,12 +1908,21 @@ sub-features, each recorded below with its own pull request and commit links.
 - **`api/checks.http`**: Hank signs up and Globex exists, a second tenant next to Ada and Acme.
   ([`59ffa64`](https://github.com/RISHII7/pulse/commit/59ffa64))
 
-#### Billing epic (`epic/billing`)
+#### Billing epic: [#113](https://github.com/RISHII7/pulse/pull/113) (`epic/billing`)
 
 What Pulse charges for, and what each organization pays. This epic starts from `develop`,
 which already holds the Foundations epic, the Identity and Access epic and the Events and
-Background Work epic. Each feature below is recorded with its own pull request and commit
-links.
+Background Work epic. It brings four features. Plans and Subscriptions: a catalog of plans and
+prices in whole cents, and a subscription for every organization that says where it is in its
+life, from a two-week trial to paying, changing plan and canceling. Durable Workflows with
+Temporal: a workflow for every subscription that ends its trial, reminds it and renews its
+period by itself. Invoices and Payments: a numbered invoice for every period, an organization's
+way to pay as a token and never a card number, a payment provider behind an interface with a
+laptop one, payfake, and an adapter for Stripe, and webhooks that are checked and acted on
+once. Failed Payments and Dunning: an unpaid invoice is tried again on a schedule, the
+customer is told, an organization that does not pay is suspended across the services, and one
+that does is restored at once. Each feature below is recorded with its own pull request and
+commit links.
 
 ##### Plans and Subscriptions: [#92](https://github.com/RISHII7/pulse/pull/92) (`feature/plans-and-subscriptions`)
 
