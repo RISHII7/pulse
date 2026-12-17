@@ -2366,4 +2366,141 @@ Scripts in `api/` to see the feature work. No code changes.
   `next_invoice_number()` that does not, with its table out of the service's reach.
   ([`3bb20cf`](https://github.com/RISHII7/pulse/commit/3bb20cf))
 
+##### Failed Payments and Dunning: [#112](https://github.com/RISHII7/pulse/pull/112) (`feature/failed-payments-and-dunning`)
+
+Until now an invoice that was not paid stayed open: the subscription went past due, nothing tried
+the card again, nobody was told, and nothing ever came of it. Billing now chases it. A failed
+payment is tried again on a schedule, and the customer is told each time what happens next. When
+the grace period is over the organization is suspended: its monitors stop being checked, the
+gateway answers 402 to everything but seeing what it owes and paying it, and nothing is deleted.
+Paying brings everything back at once, and an invoice that is never paid is written off and its
+subscription canceled. The schedule is configuration, and a demo can run it in seconds. It is
+built from sub-features, each recorded below with its own pull request and commits.
+
+###### The subjects, columns, queries and settings that dunning needs: [#105](https://github.com/RISHII7/pulse/pull/105) (`feature/dunning-database-and-events`)
+
+The foundations of chasing an invoice, before any behaviour.
+
+- **Subjects** (`internal/platform/events/events.go`): `AttemptFailed`
+  (`pulse.billing.dunning.attempt_failed`), `MethodAttached`
+  (`pulse.billing.payment_method.attached`), `AccountSuspended` and `AccountRestored`
+  (`pulse.billing.account.suspended` and `.restored`), and `Accounts`
+  (`pulse.billing.account.>`), a filter that hears both of the last two.
+  ([`76759ab`](https://github.com/RISHII7/pulse/commit/76759ab))
+- **`AttemptFailed` and `PaymentMethodAttached`** (`proto/pulse/billing/v1/events.proto` and
+  the code buf generates): the message for a failed try, with the try's number and, when they are
+  ahead, the next try and the suspension; and the message for a new way to pay, which carries the
+  subscription. The change is additive. ([`15e187c`](https://github.com/RISHII7/pulse/commit/15e187c))
+- **Migration 00008** (`internal/billing/migrations/00008_dunning.sql`): `invoices.attempts`,
+  how many tries have failed, and `subscriptions.suspended_at`, when billing suspended the
+  organization. ([`2de3e1c`](https://github.com/RISHII7/pulse/commit/2de3e1c))
+- **Queries** (`internal/billing/queries/` and the code sqlc generates): `CountAttempt`, which
+  counts a failed try once, `WriteOff`, which marks an open invoice uncollectible, and
+  `suspended_at` in `SaveSubscription`. ([`4270f8b`](https://github.com/RISHII7/pulse/commit/4270f8b))
+- **`DUNNING_RETRIES`, `DUNNING_GRACE` and `DUNNING_GIVE_UP`**
+  (`internal/platform/config/config.go`): the schedule, with the defaults 72h,96h,168h, 504h and
+  720h. ([`f40d16b`](https://github.com/RISHII7/pulse/commit/f40d16b))
+
+###### Chasing an unpaid invoice in the workflow: [#106](https://github.com/RISHII7/pulse/pull/106) (`feature/dunning-in-the-workflow`)
+
+A subscription that is past due is chased on a schedule, and ends paid or canceled.
+
+- **`GaveUp`** (`internal/billing/states.go`): a past-due subscription can be given up on, and goes
+  to canceled. ([`7db4a1c`](https://github.com/RISHII7/pulse/commit/7db4a1c))
+- **The store** (`internal/billing/store.go`, `invoices.go`, `accounts.go` and `billing.go`):
+  `Failed` counts a failed try at an open invoice once, and announces it with what is ahead;
+  `Suspend` marks a past-due subscription suspended; `GiveUp` looks at the invoice one last time,
+  and either restores the subscription or writes the invoice off and cancels it. `change`
+  announces `AccountSuspended` and `AccountRestored` in the transaction that saves the
+  subscription, and `SaveAccount` announces `PaymentMethodAttached` while one is past due.
+  ([`0af6697`](https://github.com/RISHII7/pulse/commit/0af6697))
+- **Dunning in the workflow** (`internal/billing/dunning.go`, `lifecycle.go`, `activities.go`,
+  `workflows.go`, `cmd/billing/main.go` and `TestDunning`): after a period's invoice is charged and
+  not paid, the workflow lays out the steps of the schedule, tries again with a key for each try,
+  tells the customer each time, suspends the organization when the grace period is over, and gives
+  up when the time to give up is. A new way to pay is tried at once, news of a payment ends it, and
+  the schedule is kept in the workflow's history. It is behind a version, and one commit, because
+  `RunWorker` gains an argument and the tests need each other.
+  ([`64e92f2`](https://github.com/RISHII7/pulse/commit/64e92f2))
+- **Replay of every saved history** (`internal/billing/replay_test.go`, `api/history.sh` and
+  `testdata/past_due.json`): `TestReplay` plays every file in `testdata`; `history.sh` can save a
+  running workflow; `past_due.json` is the recorded history of a subscription in the middle of
+  dunning. ([`0f3a4a9`](https://github.com/RISHII7/pulse/commit/0f3a4a9))
+
+###### Sessions that say an organization is suspended: [#107](https://github.com/RISHII7/pulse/pull/107) (`feature/suspension-in-identity`)
+
+Identity keeps billing's word on each organization, and a session lookup says whether it is suspended.
+
+- **Migration 00012** (`internal/identity/migrations/00012_standings.sql`): `standings`, billing's
+  word on each organization with the time it was said, and `processed_events`.
+  ([`17cb408`](https://github.com/RISHII7/pulse/commit/17cb408))
+- **Queries** (`internal/identity/queries/` and the code sqlc generates): `GetSession` joins the
+  standing and returns `suspended`, false when billing has said nothing, and `SetStanding` stores
+  a word unless a newer one is there. ([`b7071e2`](https://github.com/RISHII7/pulse/commit/b7071e2))
+- **`Session.suspended`** (`proto/pulse/identity/v1/auth.proto` and the code buf generates): a new
+  field. The change is additive. ([`3301035`](https://github.com/RISHII7/pulse/commit/3301035))
+- **`LookupSession`** (`internal/identity/auth.go` and `auth_store.go`): answers with the standing.
+  ([`a02816d`](https://github.com/RISHII7/pulse/commit/a02816d))
+- **`Standing` and `TestSessionsSaySuspended`** (`internal/identity/standings.go`): the handler for
+  billing's suspension and restoration, applied once, and an old word that arrives late changes
+  nothing. ([`7fce029`](https://github.com/RISHII7/pulse/commit/7fce029))
+- **The consumer** (`cmd/identity/main.go`): `identity-standings`, on `events.Accounts`.
+  ([`d6386a1`](https://github.com/RISHII7/pulse/commit/d6386a1))
+
+###### Monitors that stop while an organization is suspended: [#108](https://github.com/RISHII7/pulse/pull/108) (`feature/suspension-in-monitor`)
+
+Monitor takes a suspended organization's monitors off the schedule, and puts them back.
+
+- **Migration 00008** (`internal/monitor/migrations/00008_standings.sql`): `standings`, billing's
+  word on each tenant with the time it was said, and `processed_events`.
+  ([`8d54601`](https://github.com/RISHII7/pulse/commit/8d54601))
+- **Queries** (`internal/monitor/queries/schedule.sql` and the code sqlc generates):
+  `SetStanding`, which stores a word unless a newer one is there, `UnscheduleAll` and
+  `ScheduleAll`, which puts back every monitor that is not paused, each first due at a random
+  moment of its interval. ([`0682058`](https://github.com/RISHII7/pulse/commit/0682058))
+- **`Standing` and `TestStandings`** (`internal/monitor/standings.go`): a suspension takes the
+  tenant's monitors off the schedule and a restoration puts them back, nothing is deleted, what a
+  tenant paused stays paused, and an old word that arrives late changes nothing.
+  ([`44ae88e`](https://github.com/RISHII7/pulse/commit/44ae88e))
+- **The consumer** (`cmd/monitor/main.go`): `monitor-standings`, on `events.Accounts`.
+  ([`88861be`](https://github.com/RISHII7/pulse/commit/88861be))
+
+###### The gateway refuses a suspended organization: [#109](https://github.com/RISHII7/pulse/pull/109) (`feature/suspension-at-the-gateway`)
+
+A suspended organization is answered with 402 Payment Required, and can still see what it owes and pay.
+
+- **402 in `identify`** (`internal/gateway/identify.go`): when the session says the organization is
+  suspended, every route answers `payment_required` before a token is signed or a service is
+  called, except `GET /v1/me`, `GET /v1/subscription`, `GET /v1/invoices`,
+  `GET /v1/invoices/{id}` and `PUT /v1/payment-method`. A route that is added later is closed
+  until it is listed. ([`f3ae394`](https://github.com/RISHII7/pulse/commit/f3ae394))
+- **`TestSuspendedOrganization`** (`internal/gateway/suspended_test.go`): the five routes answer, and
+  seven others, monitors, members, invitations, the price and the cancel, answer 402.
+  ([`d2f0ae9`](https://github.com/RISHII7/pulse/commit/d2f0ae9))
+
+###### Telling the customer: [#110](https://github.com/RISHII7/pulse/pull/110) (`feature/dunning-emails`)
+
+notify writes to an organization's billing contact about its payments.
+
+- **Contacts** (`internal/notify/migrations/00002_contacts.sql` and `contacts.go`): notify's own
+  copy of who to write to about each organization's bills, with a forced row policy, filled by
+  `SaveContact` from the sign-up event. ([`21186d2`](https://github.com/RISHII7/pulse/commit/21186d2))
+- **The emails** (`internal/notify/billing.go`): one email for each failed try, saying when the
+  next try is or, at the end, when the organization is suspended; one for a suspension; and one
+  when it is paid up again. Each is sent once however many times the event arrives, and fails
+  with "no contact yet" until the sign-up is read, so the consumer tries again.
+  `TestBillingEmailsOnce` and `TestContactsDoNotLeak`. ([`34da0e5`](https://github.com/RISHII7/pulse/commit/34da0e5))
+- **The consumers** (`cmd/notify/main.go`): `notify-contacts`, `notify-dunning` and
+  `notify-accounts`. ([`1f8e38d`](https://github.com/RISHII7/pulse/commit/1f8e38d))
+
+###### Trying dunning by hand: [#111](https://github.com/RISHII7/pulse/pull/111) (`feature/try-dunning-by-hand`)
+
+Scripts in `api/` to watch dunning happen. No code changes.
+
+- **`dunning.http`**: one organization whose card declines and one that pays, with their
+  subscription, monitors and invoices read along the way, and a working card added afterwards. It
+  needs billing started on a schedule in seconds. ([`d818cd5`](https://github.com/RISHII7/pulse/commit/d818cd5))
+- **`checks.sh`**: every monitor, its checks of the last minute, and whether it is on the schedule,
+  as the superuser so every tenant is seen. ([`e1671b8`](https://github.com/RISHII7/pulse/commit/e1671b8))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
