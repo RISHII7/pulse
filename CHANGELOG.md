@@ -2447,4 +2447,22 @@ Identity keeps billing's word on each organization, and a session lookup says wh
 - **The consumer** (`cmd/identity/main.go`): `identity-standings`, on `events.Accounts`.
   ([`d6386a1`](https://github.com/RISHII7/pulse/commit/d6386a1))
 
+###### Monitors that stop while an organization is suspended: [#108](https://github.com/RISHII7/pulse/pull/108) (`feature/suspension-in-monitor`)
+
+Monitor takes a suspended organization's monitors off the schedule, and puts them back.
+
+- **Migration 00008** (`internal/monitor/migrations/00008_standings.sql`): `standings`, billing's
+  word on each tenant with the time it was said, and `processed_events`.
+  ([`8d54601`](https://github.com/RISHII7/pulse/commit/8d54601))
+- **Queries** (`internal/monitor/queries/schedule.sql` and the code sqlc generates):
+  `SetStanding`, which stores a word unless a newer one is there, `UnscheduleAll` and
+  `ScheduleAll`, which puts back every monitor that is not paused, each first due at a random
+  moment of its interval. ([`0682058`](https://github.com/RISHII7/pulse/commit/0682058))
+- **`Standing` and `TestStandings`** (`internal/monitor/standings.go`): a suspension takes the
+  tenant's monitors off the schedule and a restoration puts them back, nothing is deleted, what a
+  tenant paused stays paused, and an old word that arrives late changes nothing.
+  ([`44ae88e`](https://github.com/RISHII7/pulse/commit/44ae88e))
+- **The consumer** (`cmd/monitor/main.go`): `monitor-standings`, on `events.Accounts`.
+  ([`88861be`](https://github.com/RISHII7/pulse/commit/88861be))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
