@@ -2366,4 +2366,39 @@ Scripts in `api/` to see the feature work. No code changes.
   `next_invoice_number()` that does not, with its table out of the service's reach.
   ([`3bb20cf`](https://github.com/RISHII7/pulse/commit/3bb20cf))
 
+##### Failed Payments and Dunning (`feature/failed-payments-and-dunning`)
+
+Until now an invoice that was not paid stayed open: the subscription went past due, nothing tried
+the card again, nobody was told, and nothing ever came of it. Billing now chases it. A failed
+payment is tried again on a schedule, and the customer is told each time what happens next. When
+the grace period is over the organization is suspended: its monitors stop being checked, the
+gateway answers 402 to everything but seeing what it owes and paying it, and nothing is deleted.
+Paying brings everything back at once, and an invoice that is never paid is written off and its
+subscription canceled. The schedule is configuration, and a demo can run it in seconds. It is
+built from sub-features, each recorded below with its own pull request and commits.
+
+###### The subjects, columns, queries and settings that dunning needs: [#105](https://github.com/RISHII7/pulse/pull/105) (`feature/dunning-database-and-events`)
+
+The foundations of chasing an invoice, before any behaviour.
+
+- **Subjects** (`internal/platform/events/events.go`): `AttemptFailed`
+  (`pulse.billing.dunning.attempt_failed`), `MethodAttached`
+  (`pulse.billing.payment_method.attached`), `AccountSuspended` and `AccountRestored`
+  (`pulse.billing.account.suspended` and `.restored`), and `Accounts`
+  (`pulse.billing.account.>`), a filter that hears both of the last two.
+  ([`76759ab`](https://github.com/RISHII7/pulse/commit/76759ab))
+- **`AttemptFailed` and `PaymentMethodAttached`** (`proto/pulse/billing/v1/events.proto` and
+  the code buf generates): the message for a failed try, with the try's number and, when they are
+  ahead, the next try and the suspension; and the message for a new way to pay, which carries the
+  subscription. The change is additive. ([`15e187c`](https://github.com/RISHII7/pulse/commit/15e187c))
+- **Migration 00008** (`internal/billing/migrations/00008_dunning.sql`): `invoices.attempts`,
+  how many tries have failed, and `subscriptions.suspended_at`, when billing suspended the
+  organization. ([`2de3e1c`](https://github.com/RISHII7/pulse/commit/2de3e1c))
+- **Queries** (`internal/billing/queries/` and the code sqlc generates): `CountAttempt`, which
+  counts a failed try once, `WriteOff`, which marks an open invoice uncollectible, and
+  `suspended_at` in `SaveSubscription`. ([`4270f8b`](https://github.com/RISHII7/pulse/commit/4270f8b))
+- **`DUNNING_RETRIES`, `DUNNING_GRACE` and `DUNNING_GIVE_UP`**
+  (`internal/platform/config/config.go`): the schedule, with the defaults 72h,96h,168h, 504h and
+  720h. ([`f40d16b`](https://github.com/RISHII7/pulse/commit/f40d16b))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
