@@ -2366,7 +2366,7 @@ Scripts in `api/` to see the feature work. No code changes.
   `next_invoice_number()` that does not, with its table out of the service's reach.
   ([`3bb20cf`](https://github.com/RISHII7/pulse/commit/3bb20cf))
 
-##### Failed Payments and Dunning (`feature/failed-payments-and-dunning`)
+##### Failed Payments and Dunning: [#112](https://github.com/RISHII7/pulse/pull/112) (`feature/failed-payments-and-dunning`)
 
 Until now an invoice that was not paid stayed open: the subscription went past due, nothing tried
 the card again, nobody was told, and nothing ever came of it. Billing now chases it. A failed
