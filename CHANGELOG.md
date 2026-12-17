@@ -2465,4 +2465,17 @@ Monitor takes a suspended organization's monitors off the schedule, and puts the
 - **The consumer** (`cmd/monitor/main.go`): `monitor-standings`, on `events.Accounts`.
   ([`88861be`](https://github.com/RISHII7/pulse/commit/88861be))
 
+###### The gateway refuses a suspended organization: [#109](https://github.com/RISHII7/pulse/pull/109) (`feature/suspension-at-the-gateway`)
+
+A suspended organization is answered with 402 Payment Required, and can still see what it owes and pay.
+
+- **402 in `identify`** (`internal/gateway/identify.go`): when the session says the organization is
+  suspended, every route answers `payment_required` before a token is signed or a service is
+  called, except `GET /v1/me`, `GET /v1/subscription`, `GET /v1/invoices`,
+  `GET /v1/invoices/{id}` and `PUT /v1/payment-method`. A route that is added later is closed
+  until it is listed. ([`f3ae394`](https://github.com/RISHII7/pulse/commit/f3ae394))
+- **`TestSuspendedOrganization`** (`internal/gateway/suspended_test.go`): the five routes answer, and
+  seven others, monitors, members, invitations, the price and the cancel, answer 402.
+  ([`d2f0ae9`](https://github.com/RISHII7/pulse/commit/d2f0ae9))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
