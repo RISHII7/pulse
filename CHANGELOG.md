@@ -2584,4 +2584,26 @@ them yet.
 - **`cmd/migrate` and `make migrate`**: bring the entitlements database up to date with the others.
   ([`141f584`](https://github.com/RISHII7/pulse/commit/141f584))
 
+###### The entitlements service: [#116](https://github.com/RISHII7/pulse/pull/116) (`feature/entitlements-service`)
+
+The service that says what an organization may do. Nothing calls it yet.
+
+- **The store** (`internal/entitlements/entitlements.go`): `Resolve` works out an organization's
+  limits and features from its plan and any override that has not ended. `Subscribed` keeps
+  billing's word on its plan and status, and when it is news, writes `EntitlementsChanged` to the
+  outbox in the same transaction, while an older word changes nothing and says nothing.
+  `SetOverride` does the same for a value that staff give, and refuses a key that does not exist or
+  that nobody may override. Its tests cover every plan granting every key, seven steps of an
+  organization from a trial to a cancellation with how many times the other services were told,
+  the keys that cannot be overridden, and tenant isolation of subscriptions and overrides.
+  ([`16bf4a1`](https://github.com/RISHII7/pulse/commit/16bf4a1))
+- **The handler** (`internal/entitlements/handler.go` and `service.go`): `GetEntitlements` answers
+  for the organization in the token, and `SetOverride` refuses a negative value, an empty reason and
+  an expiry that is not in the future, and records the subject of the staff token as who gave it.
+  Tests show that every call needs a token and that no role may override.
+  ([`8fd85c3`](https://github.com/RISHII7/pulse/commit/8fd85c3))
+- **`cmd/entitlements`**: the program, on `:8084`, with the outbox relay, a consumer of billing's
+  subscription events and the contract behind the usual options.
+  ([`f1f3a4f`](https://github.com/RISHII7/pulse/commit/f1f3a4f))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
