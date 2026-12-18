@@ -2512,4 +2512,197 @@ Scripts in `api/` to watch dunning happen. No code changes.
 - **`checks.sh`**: every monitor, its checks of the last minute, and whether it is on the schedule,
   as the superuser so every tenant is seen. ([`e1671b8`](https://github.com/RISHII7/pulse/commit/e1671b8))
 
+#### What a Plan Unlocks epic (`epic/what-a-plan-unlocks`)
+
+What each plan lets an organization do. This epic starts from `develop`, which already holds the
+Foundations epic, the Identity and Access epic, the Events and Background Work epic and the
+Billing epic. Each feature below is recorded with its own pull request and commit links.
+
+##### Entitlements: [#122](https://github.com/RISHII7/pulse/pull/122) (`feature/entitlements`)
+
+A plan is only a name until something says what it lets an organization do. Pulse now has an
+entitlements service that holds what each plan unlocks, as limits, which are numbers, and
+features, which are on or off, and that lets staff give one organization a value of its own
+until a date they choose. It keeps its own copy of who is on which plan from billing's events,
+and tells every service the moment what an organization may do changes. Every other service
+asks one question, may this organization do this, and never asks which plan it is on: the
+answer is kept in memory for a short time and forgotten when the service says it changed. The
+monitor service holds an organization to the number of monitors, the shortest interval and the
+share of the probers that its plan allows, identity allows single sign-on only on a plan that
+has it, and the gateway answers what a plan does not allow with a 402 and shows an organization
+what it may do. It is built from eight sub-features, each recorded below with its own pull
+request and commit links.
+
+###### The words the services share: [#114](https://github.com/RISHII7/pulse/pull/114) (`feature/entitlements-contract`)
+
+A subject, a permission and a contract, so every service is built against the same words. Nothing
+uses them yet.
+
+- **`EntitlementsChanged`** (`internal/platform/events/events.go`): the subject
+  `pulse.entitlements.organization.changed` in the one list of subjects. It will carry an
+  organization's whole set of entitlements.
+  ([`2857b66`](https://github.com/RISHII7/pulse/commit/2857b66))
+- **Staff permissions** (`internal/platform/authz/authz.go`): `entitlements:override`, and `Staff`,
+  a list of its own next to `All`. No built-in role has a staff permission, and a role an
+  organization makes for itself cannot be given one, because `Known` does not know it.
+  ([`f29b279`](https://github.com/RISHII7/pulse/commit/f29b279))
+- **The permission matrix** (`internal/platform/rpc/rpctest/rpctest.go`): accepts a permission
+  that is in `Staff`.
+  ([`9f0879e`](https://github.com/RISHII7/pulse/commit/9f0879e))
+- **The contract** (`proto/pulse/entitlements/v1/entitlements.proto`) and its generated code:
+  `EntitlementService` with `GetEntitlements`, which every member may call, and `SetOverride`,
+  which needs `entitlements:override`. The `Entitlements` message holds the plan, the limits, the
+  features and the overrides with the moment each ends, and `NotEntitled` names the key of a
+  refusal.
+  ([`91b6d90`](https://github.com/RISHII7/pulse/commit/91b6d90))
+
+###### The database of entitlements, its roles, its schema and its queries: [#115](https://github.com/RISHII7/pulse/pull/115) (`feature/entitlements-database`)
+
+The tables that the entitlements service answers from, and the queries to use them. No code reads
+them yet.
+
+- **`deploy/postgres/init.sql`**: the `entitlements` database, `entitlements_owner`, which runs the
+  migrations, and `entitlements_app`, which the service logs in as. Only the app role may connect,
+  and it may read and write the tables the owner makes, as in every other service. A Postgres
+  that is already running has to be given the same statements, or have its volume made again.
+  ([`2e285e5`](https://github.com/RISHII7/pulse/commit/2e285e5))
+- **Migration `00001_catalog.sql`** (`internal/entitlements/migrations`): `features`, every key there
+  is, as a limit or a feature and whether staff may override it, and `grants`, what each plan gives
+  for each key. Five keys (`monitors`, `min_interval_seconds`, `members`, `checks_in_flight` and `sso`)
+  and four plans, the three of billing and `none`, for an organization without a live subscription.
+  The app role may only read both. `migrations.go` embeds the migrations.
+  ([`143222b`](https://github.com/RISHII7/pulse/commit/143222b))
+- **Migration `00002_subscriptions.sql`**: `subscriptions`, each organization's plan and status as
+  billing last said it, with the moment it said it so that the newest word wins, behind a forced
+  row policy. `processed_events`, so a consumer handles an event once, and `outbox`, for the events
+  entitlements publishes, where the app role may set `published_at` and change nothing else.
+  ([`3c66aa1`](https://github.com/RISHII7/pulse/commit/3c66aa1))
+- **Migration `00003_overrides.sql`**: `overrides`, a value that staff gave one organization for one
+  key, with a reason, who gave it and when it ends. Every override ends, and a reason cannot be
+  empty. It has the same forced row policy.
+  ([`d3bd7b7`](https://github.com/RISHII7/pulse/commit/d3bd7b7))
+- **The queries** (`internal/entitlements/queries/entitlements.sql`, `sqlc.yaml` and the generated
+  `internal/entitlements/db`): `SaveSubscription` keeps billing's word unless it is older than the one
+  held, `Resolve` returns every key with what the organization gets right now, an override that has
+  not ended or else its plan's grant, and `SetOverride` sets one for a key that exists and may be
+  overridden.
+  ([`b6e28b8`](https://github.com/RISHII7/pulse/commit/b6e28b8))
+- **`cmd/migrate` and `make migrate`**: bring the entitlements database up to date with the others.
+  ([`141f584`](https://github.com/RISHII7/pulse/commit/141f584))
+
+###### The entitlements service: [#116](https://github.com/RISHII7/pulse/pull/116) (`feature/entitlements-service`)
+
+The service that says what an organization may do. Nothing calls it yet.
+
+- **The store** (`internal/entitlements/entitlements.go`): `Resolve` works out an organization's
+  limits and features from its plan and any override that has not ended. `Subscribed` keeps
+  billing's word on its plan and status, and when it is news, writes `EntitlementsChanged` to the
+  outbox in the same transaction, while an older word changes nothing and says nothing.
+  `SetOverride` does the same for a value that staff give, and refuses a key that does not exist or
+  that nobody may override. Its tests cover every plan granting every key, seven steps of an
+  organization from a trial to a cancellation with how many times the other services were told,
+  the keys that cannot be overridden, and tenant isolation of subscriptions and overrides.
+  ([`16bf4a1`](https://github.com/RISHII7/pulse/commit/16bf4a1))
+- **The handler** (`internal/entitlements/handler.go` and `service.go`): `GetEntitlements` answers
+  for the organization in the token, and `SetOverride` refuses a negative value, an empty reason and
+  an expiry that is not in the future, and records the subject of the staff token as who gave it.
+  Tests show that every call needs a token and that no role may override.
+  ([`8fd85c3`](https://github.com/RISHII7/pulse/commit/8fd85c3))
+- **`cmd/entitlements`**: the program, on `:8084`, with the outbox relay, a consumer of billing's
+  subscription events and the contract behind the usual options.
+  ([`f1f3a4f`](https://github.com/RISHII7/pulse/commit/f1f3a4f))
+
+###### A client that asks once, remembers, and forgets when it changes: [#117](https://github.com/RISHII7/pulse/pull/117) (`feature/entitlement-client`)
+
+What every service uses to ask what an organization may do. Nothing uses it yet.
+
+- **`Bus.Watch`** (`internal/platform/events/watch.go`): calls a function with every event on a subject
+  from now on, in every copy of a service, where a consumer shares the events among the copies. Each
+  call has an ordered consumer of its own, with no name and no state on the server, and it begins
+  again after a failure for as long as the context lives.
+  ([`96af886`](https://github.com/RISHII7/pulse/commit/96af886))
+- **`Entitlements` and `ENTITLEMENTS_URL`** (`internal/platform/config/config.go`): a need for the
+  services that ask, with `http://localhost:8084` on a laptop and no default in production.
+  ([`68d80b7`](https://github.com/RISHII7/pulse/commit/68d80b7))
+- **`internal/platform/entitled`**: the keys (`Monitors`, `MinInterval`, `Members`, `ChecksInFlight`
+  and `SSO`) and a `Client` whose `Limit` and `Has` ask the entitlements service, keep the answer for
+  30 seconds, or less when an override ends sooner, use what it knew while the service is away,
+  and say unavailable when it never knew. `Forget` and `Watch` drop an organization the moment its
+  set changes, and an answer in flight at that moment is not kept. `Refuse` and `Refused` carry a
+  refusal that names its key. `TestCache` covers the cache, the forgetting and the service
+  being away.
+  ([`7e3ccb2`](https://github.com/RISHII7/pulse/commit/7e3ccb2))
+
+###### Limits in the monitor service: [#118](https://github.com/RISHII7/pulse/pull/118) (`feature/limits-in-monitor`)
+
+The monitor service holds an organization to what its plan allows: how many monitors, how often
+they are checked, and how many checks the probers do for it at once.
+
+- **Migration `00009_allowances.sql`** (`internal/monitor/migrations`): `allowances`, how many checks a
+  tenant may have in flight, with the moment it was said so that the newest word wins. It has no row
+  policy, because the scheduler reads it for every tenant at once.
+  ([`ed5c207`](https://github.com/RISHII7/pulse/commit/ed5c207))
+- **The queries** (`internal/monitor/queries` and the generated `internal/monitor/db`):
+  `CountMonitors`, `LockMonitors`, which takes the tenant's lock on its monitors until the transaction
+  ends, and `SetAllowance`. `ClaimDue` now caps a tenant at its allowance and at the old constant when
+  it has none.
+  ([`ccbbcb7`](https://github.com/RISHII7/pulse/commit/ccbbcb7))
+- **`Store.Allowance`** (`internal/monitor/allowances.go`): the handler of the entitlements service's
+  `EntitlementsChanged` events, which keeps the tenant's `checks_in_flight`. A set without that key is
+  an error.
+  ([`f9c580c`](https://github.com/RISHII7/pulse/commit/f9c580c))
+- **Monitors held to the plan** (`internal/monitor/store.go`, `monitor.go`, `handler.go`, the tests and
+  `cmd/monitor`): `Create` takes the tenant's lock, counts, and returns `ErrLimit` at the plan's number,
+  so twenty creates at once for a plan of five let five in. The handler refuses it, and an interval
+  shorter than the plan's shortest, as a refusal that names the key, and gives a monitor that does not
+  choose the plan's shortest interval when the default is shorter. `cmd/monitor` runs the consumer of
+  the allowances and a client that forgets an organization when its plan changes. `TestMonitorLimitHolds`,
+  `TestShortestInterval` and `TestInFlightFollowsThePlan` cover the three limits.
+  ([`f23512f`](https://github.com/RISHII7/pulse/commit/f23512f))
+
+###### Single sign-on comes with the plan: [#119](https://github.com/RISHII7/pulse/pull/119) (`feature/sso-in-identity`)
+
+The first feature of a plan, as the monitor limits were the first numbers.
+
+- **`SetConnection` asks for the feature `sso`** (`internal/identity/sso.go`): `NewSSOHandler` takes
+  `Features`, one method, which `entitled.Client` has. A plan without it is refused with a refusal
+  that names the key, and an error in the question is returned as it is and never guessed. Reading a
+  connection and logging in through one that exists do not ask, so a connection that is set up keeps
+  working after a move to a smaller plan. `cmd/identity` makes the client, runs `Watch` and passes
+  the client to the handler. `TestSSOComesWithThePlan` sets a connection up, is refused through a
+  plan with nothing in it, and logs a person in through the connection that is there.
+  ([`48ed640`](https://github.com/RISHII7/pulse/commit/48ed640))
+
+###### 402 for what a plan does not allow, and the entitlements on the public API: [#120](https://github.com/RISHII7/pulse/pull/120) (`feature/entitlements-at-the-gateway`)
+
+The gateway says no in a way a client can act on, and says what an organization may do.
+
+- **A 402 for a refusal of the plan** (`internal/gateway/errors.go`): a refusal made by `entitled.Refuse`
+  is answered with 402 Payment Required in the gateway's problem document, with the code
+  `plan_limit`, the service's own message, the `entitlement` key that was refused and an `upgrade`
+  hint. Every other failed precondition is still a 409, and the two new fields are left out of
+  every other problem.
+  ([`81e6e09`](https://github.com/RISHII7/pulse/commit/81e6e09))
+- **`GET /v1/entitlements`** (`internal/gateway/entitlements.go`, `gateway.go` and `cmd/gateway`): the
+  plan, the limits, the features and the overrides with the moment each ends, for the organization in the
+  session. Any signed-in member may ask, and a suspended organization may not. `New` takes the
+  entitlements client, and `cmd/gateway` makes it. `TestPlanLimit` checks the 402 of a refusal.
+  ([`83fa3c7`](https://github.com/RISHII7/pulse/commit/83fa3c7))
+
+###### Trying entitlements by hand: [#121](https://github.com/RISHII7/pulse/pull/121) (`feature/try-entitlements-by-hand`)
+
+Scripts in `api/` to watch what a plan unlocks. No code changes.
+
+- **`entitlements.http`**: Acme signs up and has a trial of Pro, and moves down to Starter, and Globex picks
+  Starter. The story reads what each may do, asks Globex for one more monitor, and tries to set up
+  Globex's own single sign-on, which is refused. It needs the whole stack.
+  ([`5912216`](https://github.com/RISHII7/pulse/commit/5912216))
+- **`monitors.sh`** and **`upgrade.sh`**: the first asks for a number of new monitors and prints how many were
+  made (201) and how many the plan refused (402). The second moves an organization to a price and asks for
+  one more monitor until it is let in, and prints how long that took from the moment billing answered.
+  ([`f5a2928`](https://github.com/RISHII7/pulse/commit/f5a2928))
+- **`override.sh`**: gives an organization a value for a key until a moment, because of a reason, with a
+  staff token signed with the gateway's key and a call straight to the entitlements service.
+  ([`c653316`](https://github.com/RISHII7/pulse/commit/c653316))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
