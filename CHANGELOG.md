@@ -2683,4 +2683,20 @@ The gateway says no in a way a client can act on, and says what an organization 
   entitlements client, and `cmd/gateway` makes it. `TestPlanLimit` checks the 402 of a refusal.
   ([`83fa3c7`](https://github.com/RISHII7/pulse/commit/83fa3c7))
 
+###### Trying entitlements by hand: [#121](https://github.com/RISHII7/pulse/pull/121) (`feature/try-entitlements-by-hand`)
+
+Scripts in `api/` to watch what a plan unlocks. No code changes.
+
+- **`entitlements.http`**: Acme signs up and has a trial of Pro, and moves down to Starter, and Globex picks
+  Starter. The story reads what each may do, asks Globex for one more monitor, and tries to set up
+  Globex's own single sign-on, which is refused. It needs the whole stack.
+  ([`5912216`](https://github.com/RISHII7/pulse/commit/5912216))
+- **`monitors.sh`** and **`upgrade.sh`**: the first asks for a number of new monitors and prints how many were
+  made (201) and how many the plan refused (402). The second moves an organization to a price and asks for
+  one more monitor until it is let in, and prints how long that took from the moment billing answered.
+  ([`f5a2928`](https://github.com/RISHII7/pulse/commit/f5a2928))
+- **`override.sh`**: gives an organization a value for a key until a moment, because of a reason, with a
+  staff token signed with the gateway's key and a call straight to the entitlements service.
+  ([`c653316`](https://github.com/RISHII7/pulse/commit/c653316))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
