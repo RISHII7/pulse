@@ -2654,4 +2654,17 @@ they are checked, and how many checks the probers do for it at once.
   `TestShortestInterval` and `TestInFlightFollowsThePlan` cover the three limits.
   ([`f23512f`](https://github.com/RISHII7/pulse/commit/f23512f))
 
+###### Single sign-on comes with the plan: [#119](https://github.com/RISHII7/pulse/pull/119) (`feature/sso-in-identity`)
+
+The first feature of a plan, as the monitor limits were the first numbers.
+
+- **`SetConnection` asks for the feature `sso`** (`internal/identity/sso.go`): `NewSSOHandler` takes
+  `Features`, one method, which `entitled.Client` has. A plan without it is refused with a refusal
+  that names the key, and an error in the question is returned as it is and never guessed. Reading a
+  connection and logging in through one that exists do not ask, so a connection that is set up keeps
+  working after a move to a smaller plan. `cmd/identity` makes the client, runs `Watch` and passes
+  the client to the handler. `TestSSOComesWithThePlan` sets a connection up, is refused through a
+  plan with nothing in it, and logs a person in through the connection that is there.
+  ([`48ed640`](https://github.com/RISHII7/pulse/commit/48ed640))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
