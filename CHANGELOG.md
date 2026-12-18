@@ -2667,4 +2667,20 @@ The first feature of a plan, as the monitor limits were the first numbers.
   plan with nothing in it, and logs a person in through the connection that is there.
   ([`48ed640`](https://github.com/RISHII7/pulse/commit/48ed640))
 
+###### 402 for what a plan does not allow, and the entitlements on the public API: [#120](https://github.com/RISHII7/pulse/pull/120) (`feature/entitlements-at-the-gateway`)
+
+The gateway says no in a way a client can act on, and says what an organization may do.
+
+- **A 402 for a refusal of the plan** (`internal/gateway/errors.go`): a refusal made by `entitled.Refuse`
+  is answered with 402 Payment Required in the gateway's problem document, with the code
+  `plan_limit`, the service's own message, the `entitlement` key that was refused and an `upgrade`
+  hint. Every other failed precondition is still a 409, and the two new fields are left out of
+  every other problem.
+  ([`81e6e09`](https://github.com/RISHII7/pulse/commit/81e6e09))
+- **`GET /v1/entitlements`** (`internal/gateway/entitlements.go`, `gateway.go` and `cmd/gateway`): the
+  plan, the limits, the features and the overrides with the moment each ends, for the organization in the
+  session. Any signed-in member may ask, and a suspended organization may not. `New` takes the
+  entitlements client, and `cmd/gateway` makes it. `TestPlanLimit` checks the 402 of a refusal.
+  ([`83fa3c7`](https://github.com/RISHII7/pulse/commit/83fa3c7))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
