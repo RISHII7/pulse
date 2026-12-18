@@ -2550,4 +2550,38 @@ uses them yet.
   refusal.
   ([`91b6d90`](https://github.com/RISHII7/pulse/commit/91b6d90))
 
+###### The database of entitlements, its roles, its schema and its queries: [#115](https://github.com/RISHII7/pulse/pull/115) (`feature/entitlements-database`)
+
+The tables that the entitlements service answers from, and the queries to use them. No code reads
+them yet.
+
+- **`deploy/postgres/init.sql`**: the `entitlements` database, `entitlements_owner`, which runs the
+  migrations, and `entitlements_app`, which the service logs in as. Only the app role may connect,
+  and it may read and write the tables the owner makes, as in every other service. A Postgres
+  that is already running has to be given the same statements, or have its volume made again.
+  ([`2e285e5`](https://github.com/RISHII7/pulse/commit/2e285e5))
+- **Migration `00001_catalog.sql`** (`internal/entitlements/migrations`): `features`, every key there
+  is, as a limit or a feature and whether staff may override it, and `grants`, what each plan gives
+  for each key. Five keys (`monitors`, `min_interval_seconds`, `members`, `checks_in_flight` and `sso`)
+  and four plans, the three of billing and `none`, for an organization without a live subscription.
+  The app role may only read both. `migrations.go` embeds the migrations.
+  ([`143222b`](https://github.com/RISHII7/pulse/commit/143222b))
+- **Migration `00002_subscriptions.sql`**: `subscriptions`, each organization's plan and status as
+  billing last said it, with the moment it said it so that the newest word wins, behind a forced
+  row policy. `processed_events`, so a consumer handles an event once, and `outbox`, for the events
+  entitlements publishes, where the app role may set `published_at` and change nothing else.
+  ([`3c66aa1`](https://github.com/RISHII7/pulse/commit/3c66aa1))
+- **Migration `00003_overrides.sql`**: `overrides`, a value that staff gave one organization for one
+  key, with a reason, who gave it and when it ends. Every override ends, and a reason cannot be
+  empty. It has the same forced row policy.
+  ([`d3bd7b7`](https://github.com/RISHII7/pulse/commit/d3bd7b7))
+- **The queries** (`internal/entitlements/queries/entitlements.sql`, `sqlc.yaml` and the generated
+  `internal/entitlements/db`): `SaveSubscription` keeps billing's word unless it is older than the one
+  held, `Resolve` returns every key with what the organization gets right now, an override that has
+  not ended or else its plan's grant, and `SetOverride` sets one for a key that exists and may be
+  overridden.
+  ([`b6e28b8`](https://github.com/RISHII7/pulse/commit/b6e28b8))
+- **`cmd/migrate` and `make migrate`**: bring the entitlements database up to date with the others.
+  ([`141f584`](https://github.com/RISHII7/pulse/commit/141f584))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
