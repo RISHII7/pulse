@@ -2606,4 +2606,25 @@ The service that says what an organization may do. Nothing calls it yet.
   subscription events and the contract behind the usual options.
   ([`f1f3a4f`](https://github.com/RISHII7/pulse/commit/f1f3a4f))
 
+###### A client that asks once, remembers, and forgets when it changes: [#117](https://github.com/RISHII7/pulse/pull/117) (`feature/entitlement-client`)
+
+What every service uses to ask what an organization may do. Nothing uses it yet.
+
+- **`Bus.Watch`** (`internal/platform/events/watch.go`): calls a function with every event on a subject
+  from now on, in every copy of a service, where a consumer shares the events among the copies. Each
+  call has an ordered consumer of its own, with no name and no state on the server, and it begins
+  again after a failure for as long as the context lives.
+  ([`96af886`](https://github.com/RISHII7/pulse/commit/96af886))
+- **`Entitlements` and `ENTITLEMENTS_URL`** (`internal/platform/config/config.go`): a need for the
+  services that ask, with `http://localhost:8084` on a laptop and no default in production.
+  ([`68d80b7`](https://github.com/RISHII7/pulse/commit/68d80b7))
+- **`internal/platform/entitled`**: the keys (`Monitors`, `MinInterval`, `Members`, `ChecksInFlight`
+  and `SSO`) and a `Client` whose `Limit` and `Has` ask the entitlements service, keep the answer for
+  30 seconds, or less when an override ends sooner, use what it knew while the service is away,
+  and say unavailable when it never knew. `Forget` and `Watch` drop an organization the moment its
+  set changes, and an answer in flight at that moment is not kept. `Refuse` and `Refused` carry a
+  refusal that names its key. `TestCache` covers the cache, the forgetting and the service
+  being away.
+  ([`7e3ccb2`](https://github.com/RISHII7/pulse/commit/7e3ccb2))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
