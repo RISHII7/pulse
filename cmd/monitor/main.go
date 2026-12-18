@@ -9,11 +9,13 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/RISHII7/pulse/gen/pulse/entitlements/v1/entitlementsv1connect"
 	"github.com/RISHII7/pulse/internal/monitor"
 	"github.com/RISHII7/pulse/internal/monitor/probe"
 	"github.com/RISHII7/pulse/internal/platform/authn"
 	"github.com/RISHII7/pulse/internal/platform/config"
 	"github.com/RISHII7/pulse/internal/platform/egress"
+	"github.com/RISHII7/pulse/internal/platform/entitled"
 	"github.com/RISHII7/pulse/internal/platform/events"
 	"github.com/RISHII7/pulse/internal/platform/logs"
 	"github.com/RISHII7/pulse/internal/platform/postgres"
@@ -29,7 +31,8 @@ func main() {
 }
 
 func run() error {
-	cfg, err := config.Load("monitor", ":8082", os.Getenv, config.Database, config.JWKS, config.NATS)
+	cfg, err := config.Load("monitor", ":8082", os.Getenv,
+		config.Database, config.JWKS, config.NATS, config.Entitlements)
 	if err != nil {
 		return err
 	}
@@ -62,7 +65,12 @@ func run() error {
 	store := monitor.NewStore(db)
 	srv.Go("standings", events.NewConsumer(
 		bus, db, "monitor-standings", events.Accounts, store.Standing, log).Run)
-	monitors := monitor.NewHandler(store, probe.New(guard))
+	srv.Go("allowances", events.NewConsumer(
+		bus, db, "monitor-allowances", events.EntitlementsChanged, store.Allowance, log).Run)
+	api := rpc.NewClient(entitlementsv1connect.NewEntitlementServiceClient, cfg.EntitlementsURL, log)
+	limits := entitled.New(api, log)
+	srv.Go("entitlements", limits.Watch(bus))
+	monitors := monitor.NewHandler(store, probe.New(guard), limits)
 	monitor.Mount(srv, monitors, rpc.HandlerOptions(log, tokens))
 	return srv.Run(ctx, cfg.HTTPAddr, cfg.ShutdownTimeout)
 }

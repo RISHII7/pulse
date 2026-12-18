@@ -2627,4 +2627,31 @@ What every service uses to ask what an organization may do. Nothing uses it yet.
   being away.
   ([`7e3ccb2`](https://github.com/RISHII7/pulse/commit/7e3ccb2))
 
+###### Limits in the monitor service: [#118](https://github.com/RISHII7/pulse/pull/118) (`feature/limits-in-monitor`)
+
+The monitor service holds an organization to what its plan allows: how many monitors, how often
+they are checked, and how many checks the probers do for it at once.
+
+- **Migration `00009_allowances.sql`** (`internal/monitor/migrations`): `allowances`, how many checks a
+  tenant may have in flight, with the moment it was said so that the newest word wins. It has no row
+  policy, because the scheduler reads it for every tenant at once.
+  ([`ed5c207`](https://github.com/RISHII7/pulse/commit/ed5c207))
+- **The queries** (`internal/monitor/queries` and the generated `internal/monitor/db`):
+  `CountMonitors`, `LockMonitors`, which takes the tenant's lock on its monitors until the transaction
+  ends, and `SetAllowance`. `ClaimDue` now caps a tenant at its allowance and at the old constant when
+  it has none.
+  ([`ccbbcb7`](https://github.com/RISHII7/pulse/commit/ccbbcb7))
+- **`Store.Allowance`** (`internal/monitor/allowances.go`): the handler of the entitlements service's
+  `EntitlementsChanged` events, which keeps the tenant's `checks_in_flight`. A set without that key is
+  an error.
+  ([`f9c580c`](https://github.com/RISHII7/pulse/commit/f9c580c))
+- **Monitors held to the plan** (`internal/monitor/store.go`, `monitor.go`, `handler.go`, the tests and
+  `cmd/monitor`): `Create` takes the tenant's lock, counts, and returns `ErrLimit` at the plan's number,
+  so twenty creates at once for a plan of five let five in. The handler refuses it, and an interval
+  shorter than the plan's shortest, as a refusal that names the key, and gives a monitor that does not
+  choose the plan's shortest interval when the default is shorter. `cmd/monitor` runs the consumer of
+  the allowances and a client that forgets an organization when its plan changes. `TestMonitorLimitHolds`,
+  `TestShortestInterval` and `TestInFlightFollowsThePlan` cover the three limits.
+  ([`f23512f`](https://github.com/RISHII7/pulse/commit/f23512f))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
