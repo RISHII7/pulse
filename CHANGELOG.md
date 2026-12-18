@@ -2512,4 +2512,42 @@ Scripts in `api/` to watch dunning happen. No code changes.
 - **`checks.sh`**: every monitor, its checks of the last minute, and whether it is on the schedule,
   as the superuser so every tenant is seen. ([`e1671b8`](https://github.com/RISHII7/pulse/commit/e1671b8))
 
+#### What a Plan Unlocks epic (`epic/what-a-plan-unlocks`)
+
+What each plan lets an organization do. This epic starts from `develop`, which already holds the
+Foundations epic, the Identity and Access epic, the Events and Background Work epic and the
+Billing epic. Each feature below is recorded with its own pull request and commit links.
+
+##### Entitlements (`feature/entitlements`)
+
+A plan is only a name until something says what it lets an organization do. Pulse now has an
+entitlements service that holds what each plan unlocks, as limits, which are numbers, and
+features, which are on or off, and that lets staff give one organization a value of its own for a
+while. Every other service asks one question, may this organization do this, and never asks which
+plan it is on. It is built from sub-features, each recorded below with its own pull request and
+commit links.
+
+###### The words the services share: [#114](https://github.com/RISHII7/pulse/pull/114) (`feature/entitlements-contract`)
+
+A subject, a permission and a contract, so every service is built against the same words. Nothing
+uses them yet.
+
+- **`EntitlementsChanged`** (`internal/platform/events/events.go`): the subject
+  `pulse.entitlements.organization.changed` in the one list of subjects. It will carry an
+  organization's whole set of entitlements.
+  ([`2857b66`](https://github.com/RISHII7/pulse/commit/2857b66))
+- **Staff permissions** (`internal/platform/authz/authz.go`): `entitlements:override`, and `Staff`,
+  a list of its own next to `All`. No built-in role has a staff permission, and a role an
+  organization makes for itself cannot be given one, because `Known` does not know it.
+  ([`f29b279`](https://github.com/RISHII7/pulse/commit/f29b279))
+- **The permission matrix** (`internal/platform/rpc/rpctest/rpctest.go`): accepts a permission
+  that is in `Staff`.
+  ([`9f0879e`](https://github.com/RISHII7/pulse/commit/9f0879e))
+- **The contract** (`proto/pulse/entitlements/v1/entitlements.proto`) and its generated code:
+  `EntitlementService` with `GetEntitlements`, which every member may call, and `SetOverride`,
+  which needs `entitlements:override`. The `Entitlements` message holds the plan, the limits, the
+  features and the overrides with the moment each ends, and `NotEntitled` names the key of a
+  refusal.
+  ([`91b6d90`](https://github.com/RISHII7/pulse/commit/91b6d90))
+
 [Unreleased]: https://github.com/RISHII7/pulse/commits/main
