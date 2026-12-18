@@ -2518,14 +2518,20 @@ What each plan lets an organization do. This epic starts from `develop`, which a
 Foundations epic, the Identity and Access epic, the Events and Background Work epic and the
 Billing epic. Each feature below is recorded with its own pull request and commit links.
 
-##### Entitlements (`feature/entitlements`)
+##### Entitlements: [#122](https://github.com/RISHII7/pulse/pull/122) (`feature/entitlements`)
 
 A plan is only a name until something says what it lets an organization do. Pulse now has an
 entitlements service that holds what each plan unlocks, as limits, which are numbers, and
-features, which are on or off, and that lets staff give one organization a value of its own for a
-while. Every other service asks one question, may this organization do this, and never asks which
-plan it is on. It is built from sub-features, each recorded below with its own pull request and
-commit links.
+features, which are on or off, and that lets staff give one organization a value of its own
+until a date they choose. It keeps its own copy of who is on which plan from billing's events,
+and tells every service the moment what an organization may do changes. Every other service
+asks one question, may this organization do this, and never asks which plan it is on: the
+answer is kept in memory for a short time and forgotten when the service says it changed. The
+monitor service holds an organization to the number of monitors, the shortest interval and the
+share of the probers that its plan allows, identity allows single sign-on only on a plan that
+has it, and the gateway answers what a plan does not allow with a 402 and shows an organization
+what it may do. It is built from eight sub-features, each recorded below with its own pull
+request and commit links.
 
 ###### The words the services share: [#114](https://github.com/RISHII7/pulse/pull/114) (`feature/entitlements-contract`)
 
